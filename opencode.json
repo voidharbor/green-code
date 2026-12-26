@@ -1,0 +1,27 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugin": ["./local-sampling.mjs"],
+  "provider": {
+    "ollama": {
+      "name": "Local Ollama",
+      "npm": "@ai-sdk/openai-compatible",
+      "options": { "baseURL": "http://127.0.0.1:11434/v1" },
+      "models": {
+        "jarvis-ornith-ctx131072": {
+          "name": "Ornith 1.5 35B (local)",
+          "tool_call": true,
+          "reasoning": true,
+          "temperature": true,
+          "limit": { "context": 131072, "output": 8192 }
+        },
+        "jarvis-q4-ctx131072-mtp": {
+          "name": "Qwen3.8 27B (local)",
+          "tool_call": true,
+          "reasoning": true,
+          "temperature": true,
+          "limit": { "context": 131072, "output": 8192 }
+        }
+      }
+    }
+  }
+}

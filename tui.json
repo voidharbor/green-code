@@ -1,0 +1,5 @@
+{
+  "$schema": "https://opencode.ai/tui.json",
+  "theme": "matrix",
+  "plugin": ["./follow-edits.tsx"]
+}

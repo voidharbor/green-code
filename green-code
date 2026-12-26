@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+profile_dir=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
+export OPENCODE_CONFIG="$profile_dir/opencode.json"
+export OPENCODE_TUI_CONFIG="$profile_dir/tui.json"
+if [[ ${1:-} == run ]]; then
+    shift
+    exec opencode run --auto "$@"
+fi
+if [[ $# -gt 0 && $1 != -* && ! -d $1 ]]; then
+    exec opencode "$@"
+fi
+exec opencode --auto "$@"
