@@ -1,14 +1,367 @@
 #!/usr/bin/env bash
+# Must run on bash 3.2, the version macOS ships.
 set -euo pipefail
 
-profile_dir=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
-export OPENCODE_CONFIG="$profile_dir/opencode.json"
-export OPENCODE_TUI_CONFIG="$profile_dir/tui.json"
-if [[ ${1:-} == run ]]; then
-    shift
-    exec opencode run --auto "$@"
-fi
-if [[ $# -gt 0 && $1 != -* && ! -d $1 ]]; then
-    exec opencode "$@"
-fi
-exec opencode --auto "$@"
+app_dir=
+settings=${XDG_CONFIG_HOME:-$HOME/.config}/green-code
+local_url=${GREEN_CODE_LOCAL_URL:-http://127.0.0.1:11434}
+
+server=
+token=
+answer=
+code=
+work=
+tty_state=
+caller_umask=$(umask)
+umask 077
+
+cleanup() {
+    if [[ -n $tty_state ]]; then
+        stty "$tty_state" 2>/dev/null || true
+        tty_state=
+    fi
+    if [[ -n $work ]]; then
+        rm -rf -- "$work"
+        work=
+    fi
+}
+trap cleanup EXIT
+
+die() {
+    printf '%s\n' "$@" >&2
+    exit 1
+}
+
+usage() {
+    cat <<'EOF'
+green-code: a coding helper that runs in your terminal.
+
+  green-code                      start in the current folder
+  green-code FOLDER               start in that folder
+  green-code run "fix the test"   send one request, no full screen
+
+  green-code login [SERVER-URL]   sign in to a model server
+  green-code logout               sign out on this computer
+  green-code whoami               show who is signed in, and where
+  green-code models               list the models you can use
+  green-code help                 show this text
+
+Everything else goes straight to OpenCode. See: opencode --help
+EOF
+}
+
+find_app_dir() {
+    local file=${BASH_SOURCE[0]} dir
+    # Older macOS versions have no realpath.
+    while [[ -L $file ]]; do
+        dir=$(CDPATH='' cd -P -- "$(dirname -- "$file")" && pwd)
+        file=$(readlink -- "$file")
+        [[ $file == /* ]] || file=$dir/$file
+    done
+    app_dir=$(CDPATH='' cd -P -- "$(dirname -- "$file")" && pwd)
+}
+
+first_line() {
+    local line=
+    if [[ -r $1 ]]; then
+        read -r line < "$1" || true
+    fi
+    printf '%s' "$line"
+}
+
+# save NAME: put standard input in the settings folder, replacing NAME in one step.
+save() {
+    cat > "$settings/$1.$$" && mv -f -- "$settings/$1.$$" "$settings/$1"
+}
+
+make_work_dir() {
+    [[ -n $work ]] || work=$(mktemp -d "${TMPDIR:-/tmp}/green-code.XXXXXX")
+}
+
+# request URL SECONDS [curl options]: sets $code (000 if there was no answer)
+# and leaves the reply in $work/reply. It runs inside $work, so options can name
+# the private files there and nothing secret is on the command line.
+request() {
+    local url=$1 seconds=$2
+    shift 2
+    case $url in
+        http://*) set -- --noproxy '*' "$@" ;;
+    esac
+    make_work_dir
+    : > "$work/reply"
+    # -q ignores ~/.curlrc, which could turn on redirects or print the token.
+    code=$(cd -- "$work" && curl -q --silent --show-error --globoff \
+        --proto '=https,http' --max-time "$seconds" \
+        --output reply --write-out '%{http_code}' "$@" "$url" 2> problem) || code=000
+}
+
+# The first line of the reply, without control characters that could upset the terminal.
+reply_line() {
+    first_line "$work/reply" | LC_ALL=C tr -d '\000-\037\177'
+}
+
+server_problem() {
+    if [[ $code == 000 ]]; then
+        die "The server at $server could not be reached. Check your internet connection and try again." \
+            "Details: $(first_line "$work/problem")"
+    fi
+    die "The server at $server gave an answer green-code does not understand (code $code)."
+}
+
+not_valid() {
+    die 'Your sign-in is no longer valid. Run: green-code login'
+}
+
+# Plain http is only for testing on this computer. The patterns leave no room for
+# a user name, so http://localhost@example.com is refused too.
+server_allowed() {
+    local rest='(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$'
+    local https="^https://[A-Za-z0-9.-]+$rest"
+    local testing="^http://(127\\.0\\.0\\.1|localhost)$rest"
+    [[ $server =~ $https || $server =~ $testing ]]
+}
+
+find_server() {
+    server=$1
+    [[ -n $server ]] || server=$(first_line "$settings/server")
+    [[ -n $server ]] || server=$(first_line "$app_dir/server-url")
+    while [[ $server == */ ]]; do
+        server=${server%/}
+    done
+    if [[ -z $server || $server == https://not-set.invalid ]]; then
+        die 'No server address is known yet. Ask the person who runs the server for it.' \
+            'Then run: green-code login https://THE-ADDRESS'
+    fi
+    server_allowed || die "This server address cannot be used: $server" \
+        'The address must start with https://'
+}
+
+signed_in() {
+    [[ -s $settings/token && -s $settings/server ]]
+}
+
+load_sign_in() {
+    server=$(first_line "$settings/server")
+    token=$(first_line "$settings/token")
+    make_work_dir
+    printf 'Authorization: Bearer %s\n' "$token" > "$work/auth"
+}
+
+# $code is 200 only when a new config was saved.
+fetch_config() {
+    request "$server/gate/opencode.json" "$1" -H @auth
+    if [[ $code == 200 ]]; then
+        if [[ -s $work/reply ]]; then
+            save opencode.json < "$work/reply"
+        else
+            code=empty
+        fi
+    fi
+}
+
+# copy_look_files [all]: without "all", only the copies that are missing or old.
+copy_look_files() {
+    local name
+    for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs; do
+        if [[ ${1:-} == all || ! -e $settings/$name || $app_dir/$name -nt $settings/$name ]]; then
+            save "$name" < "$app_dir/$name"
+        fi
+    done
+}
+
+ask() {
+    printf '%s' "$1" >&2
+    answer=
+    read -r answer || [[ -n $answer ]] || die '' 'Sign-in stopped.'
+}
+
+ask_hidden() {
+    printf '%s' "$1" >&2
+    answer=
+    IFS= read -r -s answer || [[ -n $answer ]] || die '' 'Sign-in stopped.'
+    printf '\n' >&2
+}
+
+choose_password() {
+    local first
+    printf '%s\n' 'That was a one-time invite code. Now choose your own password.' >&2
+    while true; do
+        ask_hidden 'New password (10 to 200 characters): '
+        first=$answer
+        if [[ ${#first} -lt 10 ]]; then
+            printf '%s\n' 'That is too short. Use at least 10 characters.' >&2
+            continue
+        fi
+        if [[ ${#first} -gt 200 ]]; then
+            printf '%s\n' 'That is too long. Use at most 200 characters.' >&2
+            continue
+        fi
+        ask_hidden 'Type the new password again: '
+        [[ $answer != "$first" ]] || return 0
+        printf '%s\n' 'The two passwords are not the same. Try again.' >&2
+    done
+}
+
+send_login() {
+    request "$server/gate/login" 15 \
+        --data-urlencode username@username \
+        --data-urlencode password@password \
+        --data-urlencode device@device "$@"
+}
+
+login() {
+    local name token_form='^[A-Za-z0-9._~+/=-]+$'
+    [[ $# -le 1 ]] || die 'Too many words. Use it like this: green-code login https://THE-ADDRESS'
+    find_server "${1:-}"
+    request "$server/gate/health" 15
+    [[ $code == 200 ]] || server_problem
+
+    printf 'Signing in to %s\n' "$server" >&2
+    if [[ -t 0 ]]; then
+        tty_state=$(stty -g)
+    fi
+    ask 'Username: '
+    name=$answer
+    [[ -n $name ]] || die 'No username was typed. Run green-code login to try again.'
+    ask_hidden 'Password or invite code: '
+    [[ -n $answer ]] || die 'No password was typed. Run green-code login to try again.'
+
+    printf '%s' "$name" > "$work/username"
+    printf '%s' "$answer" > "$work/password"
+    printf '%s' "$(uname -n)" > "$work/device"
+    send_login
+    if [[ $code == 202 && $(reply_line) == set-password ]]; then
+        choose_password
+        printf '%s' "$answer" > "$work/new_password"
+        send_login --data-urlencode new_password@new_password
+    fi
+    case $code in
+        200) ;;
+        400 | 429) die "The server said: $(reply_line)" ;;
+        401) die 'Wrong username or password. Run green-code login to try again.' ;;
+        *) server_problem ;;
+    esac
+    token=$(first_line "$work/reply")
+    [[ $token =~ $token_form ]] || server_problem
+
+    mkdir -p -- "$settings"
+    chmod 700 "$settings"
+    # The old token goes first, so it can never be paired with a new server.
+    rm -f -- "$settings/token" "$settings/opencode.json"
+    printf '%s\n' "$server" | save server
+    printf '%s\n' "$token" | save token
+    copy_look_files all
+    load_sign_in
+    fetch_config 15
+
+    printf 'Signed in as %s.\n' "$name"
+    if [[ $code != 200 ]]; then
+        printf '%s\n' 'The list of models could not be fetched yet. green-code tries again when you start it.' >&2
+    fi
+    printf '%s\n' 'Type green-code to start.'
+}
+
+logout() {
+    if ! signed_in; then
+        rm -f -- "$settings/token" "$settings/opencode.json"
+        printf '%s\n' 'Not signed in.'
+        return 0
+    fi
+    load_sign_in
+    code=000
+    if server_allowed; then
+        request "$server/gate/logout" 15 -H @auth --data ''
+    fi
+    rm -f -- "$settings/token" "$settings/opencode.json"
+    case $code in
+        200 | 401) printf '%s\n' 'Signed out.' ;;
+        000) printf '%s\n' 'The server could not be reached. The sign-in was only removed from this computer.' ;;
+        *) printf '%s\n' 'The server did not confirm. The sign-in was only removed from this computer.' ;;
+    esac
+}
+
+whoami_command() {
+    if signed_in; then
+        load_sign_in
+        server_allowed || not_valid
+        request "$server/gate/whoami" 15 -H @auth
+        case $code in
+            200)
+                printf '%s on %s\n' "$(reply_line)" "$server"
+                return 0
+                ;;
+            401) ;;
+            *) server_problem ;;
+        esac
+    fi
+    printf '%s\n' 'Not signed in.'
+    return 1
+}
+
+launch() {
+    # exec skips the EXIT trap.
+    cleanup
+    umask "$caller_umask"
+    if [[ ${1:-} == run ]]; then
+        shift
+        exec opencode run --auto "$@"
+    fi
+    if [[ $# -gt 0 && $1 != -* && ! -d $1 ]]; then
+        exec opencode "$@"
+    fi
+    exec opencode --auto "$@"
+}
+
+start_signed_in() {
+    local config=$settings/opencode.json
+    load_sign_in
+    server_allowed || not_valid
+    if [[ ${1:-} == models || ! -s $config ]]; then
+        fetch_config 15
+    elif [[ -n $(find "$config" -mmin +1440) ]]; then
+        fetch_config 5
+    else
+        # Without this, a dead sign-in shows up only as a failed first message.
+        request "$server/gate/whoami" 5 -H @auth
+    fi
+    [[ $code != 401 ]] || not_valid
+    [[ -s $config ]] || server_problem
+    if [[ ${1:-} == models && $code != 200 ]]; then
+        printf '%s\n' 'The server could not be reached. This list of models may be out of date.' >&2
+    fi
+    copy_look_files
+    export GREEN_CODE_TOKEN="$token"
+    export OPENCODE_CONFIG="$config"
+    export OPENCODE_TUI_CONFIG="$settings/tui.json"
+    launch "$@"
+}
+
+start_local() {
+    request "$local_url/api/version" 1
+    [[ $code != 000 ]] || die 'Not signed in. Run: green-code login'
+    export OPENCODE_CONFIG="$app_dir/opencode.json"
+    export OPENCODE_TUI_CONFIG="$app_dir/tui.json"
+    launch "$@"
+}
+
+main() {
+    find_app_dir
+    case ${1:-} in
+        help | -h | --help) usage ;;
+        login)
+            shift
+            login "$@"
+            ;;
+        logout) logout ;;
+        whoami) whoami_command ;;
+        *)
+            if signed_in; then
+                start_signed_in "$@"
+            else
+                start_local "$@"
+            fi
+            ;;
+    esac
+}
+
+main "$@"
