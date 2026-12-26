@@ -4,9 +4,11 @@ Usage: fake-server.py CONTROL_DIR
 
 CONTROL_DIR/port         written here once the server is listening
 CONTROL_DIR/requests     one JSON line for each request, written before it is answered
-CONTROL_DIR/config.json  what /gate/opencode.json answers
+CONTROL_DIR/password     the password of the user anna
+CONTROL_DIR/models       what /gate/models answers
 CONTROL_DIR/delay        if present, seconds to wait before each answer
 CONTROL_DIR/expired      if present, no token is accepted
+CONTROL_DIR/no-logout    if present, signing out fails with status 500
 """
 import json
 import pathlib
@@ -17,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
 control = pathlib.Path(sys.argv[1])
-passwords = {"anna": "correct horse battery"}
+passwords = {"anna": (control / "password").read_text()}
 invites = {"newbie": "invite-1234"}
 tokens = {}
 lock = threading.Lock()
@@ -65,19 +67,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, "ok")
         if self.path == "/api/version":
             return self.answer(200, '{"version":"0.0.0"}')
-        if self.path not in ("/gate/whoami", "/gate/opencode.json"):
+        if self.path not in ("/gate/whoami", "/gate/models"):
             return self.answer(404, "not found")
         if not self.user():
             return self.answer(401, "not signed in")
         if self.path == "/gate/whoami":
             return self.answer(200, self.user())
-        self.answer(200, (control / "config.json").read_bytes())
+        self.answer(200, (control / "models").read_bytes())
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
         form = {key: values[0] for key, values in parse_qs(body, keep_blank_values=True).items()}
         self.note(form)
         if self.path == "/gate/logout":
+            if (control / "no-logout").exists():
+                return self.answer(500, "broken")
             if not self.user():
                 return self.answer(401, "not signed in")
             tokens.pop(self.headers["Authorization"].partition(" ")[2])

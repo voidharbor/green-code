@@ -46,9 +46,9 @@ You need the server address, a username and an invite code from the person who r
 
 5. Go to the folder you want to work in and type `green-code`.
 
-Type `/models` inside the screen to switch models. `green-code models` fetches the current list from the server and prints it.
+Type `/models` inside the screen to switch models. `green-code models` fetches the current list from the server and prints it. The server sends only the names of the models and their context sizes. The launcher checks them and writes the OpenCode config itself, so the server cannot add plugins or commands to it.
 
-`green-code whoami` shows who is signed in. `green-code logout` signs out and removes the sign-in from the computer. The next `green-code login` remembers the address.
+`green-code whoami` shows who is signed in. `green-code logout` signs out and removes the sign-in from the computer. The next `green-code login` remembers the address. If you sign in again while you are signed in, the old sign-in is ended once the new one has worked.
 
 The sign-in is kept in `~/.config/green-code`, readable only by you. Nothing personal is written to the `green-code` folder.
 
@@ -59,7 +59,7 @@ It runs with `--auto` here too: the model edits files and runs commands on your 
 | File | What it does |
 |---|---|
 | `green-code` | The launcher. Signs in and out, points OpenCode at the right config files and starts it. |
-| `opencode.json` | The Ollama provider and the list of models, for the machine that runs Ollama. When you are signed in, the server sends its own. |
+| `opencode.json` | The Ollama provider and the list of models, for the machine that runs Ollama. When you are signed in, the launcher writes another one to `~/.config/green-code` from the server's list of models. |
 | `server-url` | The address `green-code login` uses when none is given. `https://not-set.invalid` means not set. |
 | `tui.json` | The `matrix` theme and the edit panel. |
 | `follow-edits.tsx`, `latest-edit.mjs` | The "Latest edit" panel. In a wide terminal it sits in the sidebar and shows the last diff, up to 48 lines. At 120 columns or less it is a two line strip at the bottom. |

@@ -101,11 +101,18 @@ reply_line() {
 }
 
 server_problem() {
-    if [[ $code == 000 ]]; then
-        die "The server at $server could not be reached. Check your internet connection and try again." \
-            "Details: $(first_line "$work/problem")"
-    fi
-    die "The server at $server gave an answer green-code does not understand (code $code)."
+    case $code in
+        000)
+            die "The server at $server could not be reached. Check your internet connection and try again." \
+                "Details: $(first_line "$work/problem")"
+            ;;
+        bad) die "$(bad_answer)" ;;
+        *) die "$(bad_answer) (code $code)" ;;
+    esac
+}
+
+bad_answer() {
+    printf '%s' "The server at $server gave an answer green-code does not understand."
 }
 
 not_valid() {
@@ -147,14 +154,52 @@ load_sign_in() {
     printf 'Authorization: Bearer %s\n' "$token" > "$work/auth"
 }
 
-# $code is 200 only when a new config was saved.
-fetch_config() {
-    request "$server/gate/opencode.json" "$1" -H @auth
+# Turns the list of models in $work/reply into an OpenCode config on standard output,
+# or fails if anything in the list is not as expected. The config is written here and
+# not by the server, because its plugin list decides what code runs on this computer.
+make_config() {
+    local name='[A-Za-z0-9._:-]{1,64}'
+    local default_form="^default ($name)$" model_form="^($name) ([0-9]{1,9})$"
+    local line model context entry count=0 default='' first='' names=' ' models=''
+    # 50 lines of the longest names and numbers fit in 4096 bytes. The byte check is
+    # needed because A-Z can match accented letters, and because read drops zero bytes.
+    [[ $(wc -c < "$work/reply") -le 4096 ]] || return 1
+    [[ $(LC_ALL=C tr -d 'A-Za-z0-9._: \n-' < "$work/reply" | wc -c) -eq 0 ]] || return 1
+    while IFS= read -r line || [[ -n $line ]]; do
+        count=$((count + 1))
+        [[ $count -le 50 ]] || return 1
+        if [[ $count -eq 1 ]]; then
+            [[ $line =~ $default_form ]] || return 1
+            default=${BASH_REMATCH[1]}
+            continue
+        fi
+        [[ $line =~ $model_form ]] || return 1
+        model=${BASH_REMATCH[1]}
+        # JSON does not allow zeros in front of a number.
+        context=$((10#${BASH_REMATCH[2]}))
+        [[ $names != *" $model "* ]] || continue
+        names="$names$model "
+        [[ -n $first ]] || first=$model
+        printf -v entry '"%s": {"name": "%s", "tool_call": true, "reasoning": true, "temperature": true, "limit": {"context": %s, "output": 8192}}' \
+            "$model" "$model" "$context"
+        models="$models${models:+, }$entry"
+    done < "$work/reply"
+    [[ -n $first ]] || return 1
+    [[ $names == *" $default "* ]] || default=$first
+    # shellcheck disable=SC2016
+    printf '{"$schema": "https://opencode.ai/config.json", "plugin": ["./local-sampling.mjs"], "model": "deepthought/%s", "provider": {"deepthought": {"name": "Deep Thought", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "%s/v1", "apiKey": "{env:GREEN_CODE_TOKEN}"}, "models": {%s}}}}\n' \
+        "$default" "$server" "$models"
+}
+
+# $code is 200 only when a new config was saved, and "bad" when the list was refused.
+refresh_config() {
+    local config
+    request "$server/gate/models" "$1" -H @auth
     if [[ $code == 200 ]]; then
-        if [[ -s $work/reply ]]; then
-            save opencode.json < "$work/reply"
+        if config=$(make_config); then
+            printf '%s\n' "$config" | save opencode.json
         else
-            code=empty
+            code=bad
         fi
     fi
 }
@@ -209,8 +254,19 @@ send_login() {
         --data-urlencode device@device "$@"
 }
 
+# Without this, signing in again would leave the old token working on the server.
+sign_out_old_token() {
+    if signed_in && [[ $(first_line "$settings/server") == "$server" ]]; then
+        load_sign_in
+        request "$server/gate/logout" 15 -H @auth --data ''
+        case $code in
+            200 | 401) rm -f -- "$settings/token" ;;
+        esac
+    fi
+}
+
 login() {
-    local name token_form='^[A-Za-z0-9._~+/=-]+$'
+    local name new_token token_form='^[A-Za-z0-9._~+/=-]+$'
     [[ $# -le 1 ]] || die 'Too many words. Use it like this: green-code login https://THE-ADDRESS'
     find_server "${1:-}"
     request "$server/gate/health" 15
@@ -243,19 +299,32 @@ login() {
     esac
     token=$(first_line "$work/reply")
     [[ $token =~ $token_form ]] || server_problem
+    # Only now, so that a mistyped password does not sign the person out.
+    new_token=$token
+    sign_out_old_token
+    token=$new_token
 
     mkdir -p -- "$settings"
     chmod 700 "$settings"
     # The old token goes first, so it can never be paired with a new server.
-    rm -f -- "$settings/token" "$settings/opencode.json"
+    rm -f -- "$settings/token"
+    if [[ $(first_line "$settings/server") != "$server" ]]; then
+        # The old config would send the new token to the old server.
+        rm -f -- "$settings/opencode.json"
+    fi
     printf '%s\n' "$server" | save server
     printf '%s\n' "$token" | save token
     copy_look_files all
     load_sign_in
-    fetch_config 15
+    refresh_config 15
 
     printf 'Signed in as %s.\n' "$name"
-    if [[ $code != 200 ]]; then
+    if [[ $code == bad ]]; then
+        printf '%s\n' "$(bad_answer)" >&2
+    fi
+    if [[ $code != 200 && -s $settings/opencode.json ]]; then
+        printf '%s\n' 'The list of models could not be refreshed. green-code uses the saved list.' >&2
+    elif [[ $code != 200 ]]; then
         printf '%s\n' 'The list of models could not be fetched yet. green-code tries again when you start it.' >&2
     fi
     printf '%s\n' 'Type green-code to start.'
@@ -317,16 +386,18 @@ start_signed_in() {
     load_sign_in
     server_allowed || not_valid
     if [[ ${1:-} == models || ! -s $config ]]; then
-        fetch_config 15
+        refresh_config 15
     elif [[ -n $(find "$config" -mmin +1440) ]]; then
-        fetch_config 5
+        refresh_config 5
     else
         # Without this, a dead sign-in shows up only as a failed first message.
         request "$server/gate/whoami" 5 -H @auth
     fi
     [[ $code != 401 ]] || not_valid
     [[ -s $config ]] || server_problem
-    if [[ ${1:-} == models && $code != 200 ]]; then
+    if [[ $code == bad ]]; then
+        printf '%s\n' "$(bad_answer) The saved list of models is used." >&2
+    elif [[ ${1:-} == models && $code != 200 ]]; then
         printf '%s\n' 'The server could not be reached. This list of models may be out of date.' >&2
     fi
     copy_look_files
