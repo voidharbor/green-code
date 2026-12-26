@@ -1,25 +1,46 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["./local-sampling.mjs"],
+  "plugin": [
+    "./local-sampling.mjs"
+  ],
+  "model": "ollama/qwen4-2bit",
   "provider": {
     "ollama": {
       "name": "Local Ollama",
       "npm": "@ai-sdk/openai-compatible",
-      "options": { "baseURL": "http://127.0.0.1:11434/v1" },
+      "options": {
+        "baseURL": "http://127.0.0.1:11434/v1"
+      },
       "models": {
-        "jarvis-ornith-ctx131072": {
-          "name": "Ornith 1.5 35B (local)",
+        "qwen4-2bit": {
+          "name": "Qwen4 35B 2-bit (local)",
           "tool_call": true,
           "reasoning": true,
           "temperature": true,
-          "limit": { "context": 131072, "output": 8192 }
+          "limit": {
+            "context": 65536,
+            "output": 8192
+          }
         },
-        "jarvis-q4-ctx131072-mtp": {
-          "name": "Qwen3.8 27B (local)",
+        "qwen4-3bit": {
+          "name": "Qwen4 35B 3-bit (local)",
           "tool_call": true,
           "reasoning": true,
           "temperature": true,
-          "limit": { "context": 131072, "output": 8192 }
+          "limit": {
+            "context": 32768,
+            "output": 8192
+          }
+        },
+        "qwen4-3bit-abliterated": {
+          "name": "Qwen4 35B 3-bit abliterated (local)",
+          "tool_call": true,
+          "reasoning": true,
+          "temperature": true,
+          "limit": {
+            "context": 32768,
+            "output": 8192
+          }
         }
       }
     }
