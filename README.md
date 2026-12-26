@@ -1,3 +1,5 @@
+![green-code: OpenCode profile for local Ollama models](docs/banner.jpg)
+
 # green-code
 
 A profile for [OpenCode](https://opencode.ai) that runs it on models served by Ollama on your own machine. It is OpenCode with a green theme, a panel that shows the last file the agent changed, and settings for two local models.
