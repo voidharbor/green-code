@@ -201,7 +201,10 @@ agent_seen() {
 }
 same 'no hint and no terminal' 'program' "$(agent_seen)"
 same 'a coding agent that marks what it starts' 'claude-code' "$(agent_seen AI_AGENT=claude-code_2-1-358_agent)"
-same 'a name the caller set wins' 'codex' "$(agent_seen AI_AGENT=claude-code_2-1-358_agent GREEN_CODE_AGENT=Codex)"
+same 'a name the caller set wins' 'my-bot' "$(agent_seen AI_AGENT=claude-code_2-1-358_agent CODEX_THREAD_ID=t1 GREEN_CODE_AGENT=My-Bot)"
+same 'Codex marks what it starts' 'codex' "$(agent_seen CODEX_THREAD_ID=019b-thread)"
+same 'Codex started by Claude Code is Codex' 'codex' "$(agent_seen AI_AGENT=claude-code_2-1-358_agent CODEX_THREAD_ID=019b-thread)"
+same 'Gemini marks what it starts' 'gemini' "$(agent_seen GEMINI_CLI=1)"
 same 'only letters, digits, dot, dash' 'ab.c-dx' "$(agent_seen GREEN_CODE_AGENT='A b"./c-d: {x}*')"
 same 'at most 32 characters' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "$(agent_seen GREEN_CODE_AGENT=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"
 same 'a name with nothing usable in it' 'program' "$(agent_seen GREEN_CODE_AGENT='!!!')"

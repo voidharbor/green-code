@@ -96,6 +96,22 @@
               "reasoningEffort": "none"
             }
           }
+        },
+        "ornith-2bit": {
+          "name": "Ornith 1.5 35B 2-bit (local)",
+          "tool_call": true,
+          "reasoning": true,
+          "temperature": true,
+          "limit": {
+            "context": 65536,
+            "output": 8192
+          },
+          "variants": {
+            "auto": {},
+            "fast": {
+              "reasoningEffort": "none"
+            }
+          }
         }
       }
     }

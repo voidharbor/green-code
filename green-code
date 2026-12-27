@@ -61,7 +61,7 @@ For a program or another agent that drives green-code:
 
 Add < /dev/null unless you pipe text in: an input that stays open and sends
 nothing makes it wait. Set GREEN_CODE_AGENT=your-name to tell the model server
-who is asking. Claude Code is recognised without it.
+who is asking. Claude Code, Codex and Gemini are recognised without it.
 
 The model follows rules.md in the green-code folder. After a task that changed
 files, its last message ends with a note that starts with the line HAND-OFF and
@@ -395,12 +395,20 @@ whoami_command() {
 }
 
 # Who started green-code: a name the caller set, else the coding agent that marks
-# what it starts with AI_AGENT, else a person at a terminal or some other program.
+# what it starts (Codex, Gemini, Claude Code), else a person at a terminal or some
+# other program.
 # The model server gets it with every request, to show who is using the model.
 find_agent() {
     local lower=abcdefghijklmnopqrstuvwxyz upper=ABCDEFGHIJKLMNOPQRSTUVWXYZ
     local raw=${GREEN_CODE_AGENT:-} agent='' char before i
-    if [[ -z $raw ]]; then
+    if [[ -n $raw ]]; then
+        :
+    elif [[ -n ${CODEX_THREAD_ID:-} ]]; then
+        # Before Claude Code's mark: a Codex that Claude Code started carries both.
+        raw=codex
+    elif [[ -n ${GEMINI_CLI:-} ]]; then
+        raw=gemini
+    else
         # Looks like claude-code_2-1-0_agent. The name is the part before the version.
         raw=${AI_AGENT:-}
         raw=${raw%%_*}

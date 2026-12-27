@@ -114,6 +114,7 @@ The models in `opencode.json` are the ones on Deep Thought, the machine this is 
 | `qwen4-3bit` | Qwen4 35B, 3 bit. Better answers, but a little too big for the card, about 55 tokens per second. | 32768 |
 | `qwen4-3bit-abliterated` | The 3 bit model with refusals removed. | 32768 |
 | `nemotron-bolt` | NVIDIA Nemotron 3.5 Bolt E4B. Small and quick, about 240 tokens per second. Good for short questions and small edits, weaker than Qwen4 on a hard job. | 65536 |
+| `ornith-2bit` | Ornith 1.5 35B, 2 bit. Fits on the graphics card whole, about 220 tokens per second. | 65536 |
 
 Only one model is loaded at a time. Switching takes about 20 seconds. The first answer after the machine starts can take about 2 minutes. That is a one time setup step, not a hang.
 
@@ -184,7 +185,7 @@ green-code run "Add a --json flag to report.py and a test for it" < /dev/null
 - Close standard input with `< /dev/null` unless you pipe text in. Text on standard input is added to the task, and an input that stays open and sends nothing makes green-code wait for it.
 - `green-code run --format json "..."` prints JSON events instead of text.
 - `green-code run -c "..."` goes on in the last session. `-s ID` goes on in a given one.
-- The launcher tells the model server who started it, in the header `X-Green-Code-Agent`: the name in `GREEN_CODE_AGENT` if you set one, `claude-code` when Claude Code started it, otherwise `person` or `program`. It is a label for the server's screens and log, not a permission.
+- The launcher tells the model server who started it, in the header `X-Green-Code-Agent`: the name in `GREEN_CODE_AGENT` if you set one, `codex`, `gemini` or `claude-code` when one of those started it, otherwise `person` or `program`. It is a label for the server's screens and log, not a permission.
 - Give it one task with a clear end. The models hold 32,000 to 65,000 tokens, so a task that needs many large files read at once does not fit.
 - It edits files and runs commands without asking. Commit your work first, and read the diff when it is done.
 
