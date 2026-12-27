@@ -568,6 +568,43 @@ allow_helpers() {
     export GREEN_CODE_HELPER_CLAUDE="$helper" GREEN_CODE_HELPERS=claude GREEN_CODE_ULTRA=$$
 }
 
+# plain_screen [WORD ...]: the full screen is started with nothing but a folder and the
+# options that pick a chat, a model or an agent. Every other option is a no, known or not.
+# --prompt sends a first message before the screen can set a remembered ultracode back.
+# --port, --hostname and --mdns let other programs send messages. --mini and --pure leave
+# out the screen's own settings.
+plain_screen() {
+    local word value=
+    for word in "$@"; do
+        case $word in
+            -c | --continue | --fork) value= ;;
+            -s | --session | -m | --model | --agent) value=next ;;
+            --session=* | --model=* | --agent=*) value= ;;
+            -*) return 1 ;;
+            *)
+                # The value of the option before it, or the folder to start in. A bare word
+                # can be one of the engine's own commands, so a folder must show a slash.
+                [[ -n $value || $word == */* ]] || return 1
+                value=
+                ;;
+        esac
+    done
+}
+
+# The screen's own settings plugin sets a remembered ultracode back to auto at every start
+# and says when it is on. A screen config that leaves the plugin out gets no helpers.
+screen_steps_back() {
+    local file=${OPENCODE_TUI_CONFIG:-} line
+    [[ -f $file && -r $file && -s ${file%/*}/green-config.tsx ]] || return 1
+    while IFS= read -r line || [[ -n $line ]]; do
+        # The name must be all there is on its line: in a comment it is switched off.
+        line=${line#"${line%%[![:space:]]*}"}
+        line=${line%"${line##*[![:space:]]}"}
+        [[ ${line%,} != '"./green-config.tsx"' ]] || return 0
+    done < "$file"
+    return 1
+}
+
 launch() {
     local auto=--auto choice= check= name
     # exec skips the EXIT trap.
@@ -616,7 +653,7 @@ launch() {
         # never sends anything, and the run would wait forever. So for a program the
         # input is read only from a file, or when --stdin asks for it. A person at a
         # terminal can pipe text in as before.
-        local word before= words=() input= ultra= attach=
+        local word before= words=() input= ultra= shut= task=
         for word in "$@"; do
             case $word in
                 --stdin)
@@ -624,16 +661,20 @@ launch() {
                     before=$word
                     continue
                     ;;
-                --variant=ultracode) ultra=asked ;;
-                ultracode) [[ $before != --variant ]] || ultra=asked ;;
-                --attach | --attach=*) attach=yes ;;
+                # After this every word is part of the task, so nothing there is asking.
+                --) task=begun ;;
+                --variant=ultracode) [[ -n $task ]] || ultra=asked ;;
+                ultracode) [[ -n $task || $before != --variant ]] || ultra=asked ;;
+                # A run on another server has no helpers: the tool would live over there.
+                # Nor has one with a port that other programs could send messages to.
+                --attach | --attach=* | --port | --port=*) shut=yes ;;
             esac
             words+=("$word")
             before=$word
         done
         if [[ -n $ultra ]]; then
-            # A run on another server has no helpers either: the tool would live over there.
-            [[ -n $attach ]] || allow_helpers
+            # With auto-approve off every question would be refused: a run has nobody to ask.
+            [[ -n $shut || -z $auto ]] || allow_helpers
             # Otherwise the caller would believe it had ultracode.
             [[ -n ${GREEN_CODE_ULTRA:-} ]] || printf '%s\n' 'ultracode is not available for this run, going on without it.' >&2
         fi
@@ -658,7 +699,9 @@ launch() {
     fi
     own_title
     export GREEN_CODE_ATTACHED="$settings/attached"
-    allow_helpers
+    if plain_screen "$@" && screen_steps_back; then
+        allow_helpers
+    fi
     leave_note screen "$@"
     exec opencode ${auto:+"$auto"} "$@"
 }

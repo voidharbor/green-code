@@ -1747,6 +1747,91 @@ person -- attach http://127.0.0.1:4096
 same 'attach gets none' "$none" "$(ultra_seen)"
 person -- session list
 same 'another command gets none' "$none" "$(ultra_seen)"
+
+# The full screen: nothing but a folder and the options that pick a chat, a model or an agent.
+for words in '-c' '--continue' '-c --fork' '-s ses_1' '--session ses_1' '--session=ses_1' '-m deepthought/small' \
+    '--model=deepthought/small' '--agent build' '--agent=build' '--agent serve' '-c -m deepthought/small'; do
+    # shellcheck disable=SC2086
+    person -- $words
+    same "the full screen with $words may" "$mine" "$(ultra_seen)"
+done
+person -- "$box/project"
+same 'the full screen in a folder may' "$mine" "$(ultra_seen)"
+person -- "$box/project" --continue
+same 'the full screen in a folder, with an option, may' "$mine" "$(ultra_seen)"
+# --prompt sends a message before the screen is up. The next seven open a port or belong to
+# one. --mini and --pure leave out the screen's own settings. The rest: not known, so no.
+for words in '--prompt hello' '--prompt=hello' '-c --prompt hello' '--port 4096' '--port=4096' '--hostname 0.0.0.0' \
+    '--hostname=0.0.0.0' '--mdns' '--mdns=true' '--no-mdns' '--mdns-domain here.local' '--cors http://localhost:1' \
+    '--mini' '--pure' '--print-logs' '--print-logs serve' '--new-in-a-later-engine' '-x' '-cs ses_1' '-m -x' \
+    '-c serve' '--fork serve' '-m deepthought/small serve' '-- serve' '-c --'; do
+    # shellcheck disable=SC2086
+    person -- $words
+    same "the full screen with $words gets none" "$none" "$(ultra_seen)"
+    has "the full screen with $words still starts" 'args: [--auto]' "$(recorded)"
+done
+person GREEN_CODE_ULTRA=1 GREEN_CODE_HELPERS=claude GREEN_CODE_HELPER_CLAUDE=/bin/sh -- --prompt hello
+same 'a full screen that gets none drops what came in from outside' "$none" "$(ultra_seen)"
+person GREEN_CODE_ULTRA=1 GREEN_CODE_HELPERS=claude GREEN_CODE_HELPER_CLAUDE=/bin/sh -- serve
+same 'serve drops what came in from outside' "$none" "$(ultra_seen)"
+person GREEN_CODE_ULTRA=1 GREEN_CODE_HELPERS=claude GREEN_CODE_HELPER_CLAUDE=/bin/sh -- run hello
+same 'a run that does not ask drops what came in from outside' "$none" "$(ultra_seen)"
+# A folder named like one of the engine's commands: the engine runs the command.
+mkdir "$box/project/serve"
+rm -f "$record" "$record-ultra"
+# shellcheck disable=SC2016
+terminal -- env PATH="$box/bin:$box/plain" "$shell" -c 'cd "$1" && exec "$0" "$2" serve' "$shell" "$box/project" "$launcher"
+same 'a folder with the name of a command gets none' "$none" "$(ultra_seen)"
+same 'a folder with the name of a command: what the engine gets' 'args: [--auto] [serve]' "$(recorded | head -n 1)"
+rm -f "$record" "$record-ultra"
+# shellcheck disable=SC2016
+terminal -- env PATH="$box/bin:$box/plain" "$shell" -c 'cd "$1" && exec "$0" "$2" ./serve' "$shell" "$box/project" "$launcher"
+same 'the same folder, written as a path, may' "$mine" "$(ultra_seen)"
+rmdir "$box/project/serve"
+
+# A run: not with a port, not with words that only look like asking, not with nobody to ask.
+for words in '--variant ultracode --port 4096 hello' '--port=4096 --variant=ultracode hello'; do
+    # shellcheck disable=SC2086
+    person -- run $words
+    same "a run with $words gets none" "$none" "$(ultra_seen)"
+    has "a run with $words is told" "$unavailable" "$out"
+done
+person GREEN_CODE_ULTRA=1 GREEN_CODE_HELPERS=claude GREEN_CODE_HELPER_CLAUDE=/bin/sh -- run --variant ultracode --port 4096 hello
+same 'a run that asks and gets none drops what came in from outside' "$none" "$(ultra_seen)"
+person -- run -- --variant ultracode hello
+same 'after a bare --, the words are the task and not asking' "$none" "$(ultra_seen)"
+lacks 'after a bare --, the run is told nothing' 'ultracode is not available' "$out"
+same 'after a bare --, the engine gets the words as they are' 'args: [run] [--auto] [--] [--variant] [ultracode] [hello]' "$(recorded | head -n 1)"
+person -- run --variant ultracode -- hello
+same 'asked for before a bare --' "$mine" "$(ultra_seen)"
+launch '' settings auto-approve off
+person -- run --variant ultracode hello
+same 'auto-approve off: a run gets none' "$none" "$(ultra_seen)"
+has 'auto-approve off: a run is told' "$unavailable" "$out"
+same 'auto-approve off: a run goes on' 'args: [run] [--variant] [ultracode] [hello]' "$(recorded | head -n 1)"
+person --
+same 'auto-approve off: the full screen may, the person is asked there' "$mine" "$(ultra_seen)"
+has 'auto-approve off: each question is asked' '"ask_stronger_model": "ask"' "$(recorded)"
+launch '' settings auto-approve on
+
+# The screen's own settings set a remembered ultracode back to auto at every start.
+cp "$settings/tui.json" "$box/tui-before"
+has 'the screen config names the settings plugin' '"./green-config.tsx"' "$(cat "$box/tui-before")"
+grep -v -F '"./green-config.tsx"' "$box/tui-before" > "$settings/tui.json"
+person --
+same 'a screen config without the settings plugin gets none' "$none" "$(ultra_seen)"
+person -- run --variant ultracode hello
+same 'a run that asks does not need the screen' "$mine" "$(ultra_seen)"
+sed 's|"./green-config.tsx"|// "./green-config.tsx"|' "$box/tui-before" > "$settings/tui.json"
+person --
+same 'the settings plugin switched off in a comment gets none' "$none" "$(ultra_seen)"
+tr -d '\n' < "$box/tui-before" > "$settings/tui.json"
+person --
+same 'a screen config the launcher cannot read line by line gets none' "$none" "$(ultra_seen)"
+cp "$box/tui-before" "$settings/tui.json"
+rm "$box/tui-before"
+person --
+same 'with the settings plugin back, a person may again' "$mine" "$(ultra_seen)"
 rm -f "$record" "$record-ultra"
 launch '' run --variant ultracode hello
 same 'a program that asks gets none' "$none" "$(ultra_seen)"
@@ -1775,7 +1860,7 @@ stand_in "$box/home/.local/bin/claude"
 person --
 same 'found where its own installer puts it' "ultra: yes helpers: claude claude: $box/home/.local/bin/claude" "$(ultra_seen)"
 rm "$box/home/.local/bin/claude"
-rmdir "$box/home/.local/bin" "$box/home/.local"
+rmdir "$box/home/.local/bin"
 rm -f "$record-ultra"
 
 echo 'Sign out'
