@@ -540,6 +540,9 @@ launch() {
     # green-code is written for one version of the engine. Left alone, the full screen
     # view replaces the engine with a newer one, for every program on the computer.
     export OPENCODE_DISABLE_AUTOUPDATE=1
+    # The kit that "green-code import" writes loads the file this names as instructions for
+    # the model. Only green-code may decide that, so one that came in from outside is dropped.
+    unset GREEN_CODE_MEMORY
     # What "green-code import" wrote: this person's own skills, commands and MCP servers.
     if [[ -d $settings/kit ]]; then
         export OPENCODE_CONFIG_DIR="$settings/kit"

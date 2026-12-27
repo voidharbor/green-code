@@ -62,6 +62,7 @@ fi
 # Some tests start it without a place to record. Those must leave nothing behind.
 [[ -z ${OPENCODE_RECORD:-} ]] || echo "$kind" > "$OPENCODE_RECORD-input"
 [[ -z ${OPENCODE_RECORD:-} ]] || echo "${OPENCODE_DISABLE_AUTOUPDATE-unset}" > "$OPENCODE_RECORD-update"
+[[ -z ${OPENCODE_RECORD:-} ]] || echo "${GREEN_CODE_MEMORY-unset}" > "$OPENCODE_RECORD-memory"
 EOF
 chmod +x "$box/bin/opencode"
 
@@ -271,6 +272,16 @@ for words in '' 'run hello' serve 'attach http://127.0.0.1:4096' models 'session
     same "updates are off for: green-code $words" 1 "$(update_seen)"
 done
 rm -f "$record-update"
+
+echo 'Instructions cannot be slipped in through the environment'
+memory_seen() { cat "$record-memory" 2>/dev/null || echo 'opencode was not started'; }
+for words in '' 'run hello' serve 'attach http://127.0.0.1:4096' 'session list'; do
+    rm -f "$record" "$record-memory"
+    # shellcheck disable=SC2086
+    (cd "$box/project" && in_box GREEN_CODE_MEMORY=/etc/hostname "$shell" "$launcher" $words < /dev/null > /dev/null 2>&1)
+    same "a file named from outside is dropped for: green-code $words" 'unset' "$(memory_seen)"
+done
+rm -f "$record-memory"
 
 echo 'Standard input of a run'
 input_seen() { cat "$record-input" 2>/dev/null || echo 'opencode was not started'; }
