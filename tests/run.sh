@@ -58,6 +58,7 @@ else
 fi
 # Some tests start it without a place to record. Those must leave nothing behind.
 [[ -z ${OPENCODE_RECORD:-} ]] || echo "$kind" > "$OPENCODE_RECORD-input"
+[[ -z ${OPENCODE_RECORD:-} ]] || echo "${OPENCODE_DISABLE_AUTOUPDATE-unset}" > "$OPENCODE_RECORD-update"
 EOF
 chmod +x "$box/bin/opencode"
 
@@ -224,6 +225,16 @@ same 'the model of a plain OpenCode' 'opencode' "$(agent_seen OPENCODE=1 AI_AGEN
 same 'only letters, digits, dot, dash' 'ab.c-dx' "$(agent_seen GREEN_CODE_AGENT='A b"./c-d: {x}*')"
 same 'at most 32 characters' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "$(agent_seen GREEN_CODE_AGENT=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"
 same 'a name with nothing usable in it' 'program' "$(agent_seen GREEN_CODE_AGENT='!!!')"
+
+echo 'The engine must not update itself'
+update_seen() { cat "$record-update" 2>/dev/null || echo 'opencode was not started'; }
+for words in '' 'run hello' serve 'attach http://127.0.0.1:4096' models 'session list' "$box/project" '--continue'; do
+    rm -f "$record-update"
+    # shellcheck disable=SC2086
+    launch '' $words
+    same "updates are off for: green-code $words" 1 "$(update_seen)"
+done
+rm -f "$record-update"
 
 echo 'Standard input of a run'
 input_seen() { cat "$record-input" 2>/dev/null || echo 'opencode was not started'; }
