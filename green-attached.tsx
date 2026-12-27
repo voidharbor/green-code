@@ -6,45 +6,28 @@ import type { TuiPluginApi, TuiPluginModule } from "@opencode-ai/plugin/tui"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createRoot, createSignal, Index, onCleanup, Show } from "solid-js"
 import { entries, parseNote, strip } from "./attached-state.mjs"
-import { frameAt, runs } from "./look-state.mjs"
 
-type Frame = { ms: number; rows: string[]; fg: string[]; bg: string[] }
-type State = "working" | "attached" | "done"
-type Drawings = Record<State, Frame[]>
-type Mark = { color: string; green: string; palette: Record<string, string>; panel: Drawings; strip: Drawings }
+type Mark = { symbol: string; color: string }
 type Marks = Record<string, Mark>
 type Note = { pid: number; agent: string; kind: string; startedMs: number; alive: boolean; endedMs?: number }
-type Entry = { key: string; mark: string; name: string; state: State; status: string }
+type Entry = { key: string; mark: string; name: string; status: string }
 type Piece = { role: "mark" | "name" | "status" | "line" | "more"; text: string; entry?: Entry }
 
 const lookMs = 2000
-const frameMs = 160
-const restMs = 120_000
 const forgetMs = 10_000
 const largestNote = 64
 const hasProc = existsSync("/proc/self/cmdline")
 
-function goodFrames(frames: any) {
-  return Array.isArray(frames) && frames.length > 0 && frames.every((frame) =>
-    frame.ms > 0 && frame.rows.length > 0 && frame.rows.every((row: string, y: number) =>
-      typeof row === "string" && frame.fg[y].length === row.length && frame.bg[y].length === row.length))
-}
-
-// Without a usable file nothing is drawn, and the rest of the screen works as before.
+// A badge occupies exactly two ordinary terminal cells. No font-specific icons.
 function readMarks(): Marks | undefined {
   try {
-    const art = JSON.parse(readFileSync(new URL("./agents.json", import.meta.url), "utf8"))
-    if (!Object.values(art.palette).every((color) => /^#[0-9a-f]{6}$/i.test(String(color)))) return
-    const marks = ["claude", "codex", "gemini", "you", "agent"].map((name): [string, Mark] => {
-      const color = art.palette[art.accents[name]]
-      const { panel, strip } = art.marks[name]
-      const all = [panel, strip].flatMap(({ states }) => [states.working, states.attached, states.done])
-      if (!color || !art.palette.p || !all.every(goodFrames)) throw new Error(`bad mark: ${name}`)
-      // "A" is this agent's own colour and "." the surface behind the mark.
-      const palette = { ...art.palette, A: color, ".": "transparent" }
-      return [name, { color, green: art.palette.p, palette, panel: panel.states, strip: strip.states }]
-    })
-    return Object.fromEntries(marks)
+    const marks = JSON.parse(readFileSync(new URL("./agents.json", import.meta.url), "utf8"))
+    for (const key of ["claude", "codex", "gemini", "you", "agent"]) {
+      const mark = marks[key]
+      if (typeof mark?.symbol !== "string" || !/^[ -~]{2}$/.test(mark.symbol) || !mark.symbol.trim()) return
+      if (typeof mark.color !== "string" || !/^#[0-9a-f]{6}$/i.test(mark.color)) return
+    }
+    return marks
   } catch {}
 }
 
@@ -53,7 +36,7 @@ const wanted = (api: TuiPluginApi) => api.kv.get("green_code_attached", true)
 
 function painted(api: TuiPluginApi, mark: Mark): Mark {
   if (api.kv.get("green_code_agent_colours", "coded") !== "green") return mark
-  return { ...mark, color: mark.green, palette: { ...mark.palette, A: mark.green } }
+  return { ...mark, color: "#28FF78" }
 }
 
 function notesFolder() {
@@ -135,61 +118,17 @@ function watchNotes(api: TuiPluginApi) {
   return list
 }
 
-// Three moving marks take about 14% of one processor core, and an agent may work for hours.
-// So after two minutes without a key they hold still, like the other drawings, until the next.
-function watchKeys(api: TuiPluginApi) {
-  const [resting, setResting] = createSignal(false)
-  let timer: ReturnType<typeof setTimeout>
-  const stir = () => {
-    clearTimeout(timer)
-    timer = setTimeout(() => setResting(true), restMs)
-    setResting(false)
-  }
-  stir()
-  onCleanup(api.keymap.intercept("key", stir))
-  onCleanup(() => clearTimeout(timer))
-  return resting
-}
-
-function createState(api: TuiPluginApi) {
-  const list = watchNotes(api)
-  const resting = watchKeys(api)
-  // The mark of an agent that only has its screen open is a single drawing.
-  const moving = createMemo(() => !resting() && api.kv.get("animations_enabled", true) &&
-    list().some((entry) => entry.state !== "attached"))
-  return { list, moving }
-}
-
-// One clock for all marks, because each wake up costs the same however many of them move.
-function createClock(moving: () => boolean) {
-  const [elapsed, setElapsed] = createSignal(0)
-  createEffect(() => {
-    if (!moving()) return
-    const timer = setInterval(() => setElapsed((before) => before + frameMs), frameMs)
-    onCleanup(() => clearInterval(timer))
-  })
-  return elapsed
-}
-
-function Drawing(props: { frames: Frame[]; palette: Record<string, string>; elapsed: number }) {
-  const frame = createMemo(() => frameAt(props.frames, props.elapsed))
-  const rows = createMemo(() => runs(frame(), props.palette))
+// The label and its badge share a row, even in terminals with gaps between lines.
+function Badge(props: { mark: Mark; small?: boolean }) {
   return (
-    <box flexShrink={0} flexDirection="column">
-      <Index each={rows()}>{(row) => (
-        <box flexDirection="row" height={1}>
-          <Index each={row()}>{(run) => (
-            <text fg={run().fg} bg={run().bg} wrapMode="none">{run().text}</text>
-          )}</Index>
-        </box>
-      )}</Index>
-    </box>
+    <text fg="#000000" bg={props.mark.color} wrapMode="none">
+      {props.small ? props.mark.symbol : " " + props.mark.symbol + " "}
+    </text>
   )
 }
 
-function Section(props: { api: TuiPluginApi; marks: Marks; list: Entry[]; moving: boolean }) {
+function Section(props: { api: TuiPluginApi; marks: Marks; list: Entry[] }) {
   const theme = () => props.api.theme.current
-  const elapsed = createClock(() => props.moving)
   return (
     <box flexShrink={0} flexDirection="column" gap={1}>
       <box flexDirection="row" height={1}>
@@ -200,7 +139,7 @@ function Section(props: { api: TuiPluginApi; marks: Marks; list: Entry[]; moving
         const mark = createMemo(() => painted(props.api, props.marks[entry().mark]))
         return (
           <box flexShrink={0} flexDirection="row" gap={2} height={2}>
-            <Drawing frames={mark().panel[entry().state]} palette={mark().palette} elapsed={elapsed()} />
+            <Badge mark={mark()} />
             <box flexDirection="column">
               <text fg={mark().color} wrapMode="none"><b>{entry().name}</b></text>
               <text fg={theme().textMuted} wrapMode="none">{entry().status}</text>
@@ -212,9 +151,8 @@ function Section(props: { api: TuiPluginApi; marks: Marks; list: Entry[]; moving
   )
 }
 
-function Strip(props: { api: TuiPluginApi; marks: Marks; list: Entry[]; moving: boolean; width: number }) {
+function Strip(props: { api: TuiPluginApi; marks: Marks; list: Entry[]; width: number }) {
   const theme = () => props.api.theme.current
-  const elapsed = createClock(() => props.moving)
   const pieces = createMemo(() => strip(props.list, props.width - 4) as Piece[])
   const markOf = (piece: Piece) => painted(props.api, props.marks[piece.entry?.mark ?? "agent"])
   const color = (piece: Piece) => {
@@ -229,21 +167,23 @@ function Strip(props: { api: TuiPluginApi; marks: Marks; list: Entry[]; moving: 
             <Show when={piece().role === "name"} fallback={piece().text}><b>{piece().text}</b></Show>
           </text>
         }>
-          {(entry) => <Drawing frames={markOf(piece()).strip[entry().state]} palette={markOf(piece()).palette} elapsed={elapsed()} />}
+          {(entry) => <Badge mark={markOf(piece())} small />}
         </Show>
       )}</Index>
     </box>
   )
 }
 
-function NarrowStrip(props: { api: TuiPluginApi; marks: Marks; list: Entry[]; moving: boolean }) {
+function AgentStrip(props: { api: TuiPluginApi; marks: Marks; list: Entry[] }) {
   const size = useTerminalDimensions()
-  // OpenCode docks its sidebar only above 120 columns. A very short screen has no row to spare.
-  const shown = () => props.list.length > 0 && props.api.route.current.name === "session" &&
-    size().width <= 120 && size().height >= 12
+  // Home has no sidebar. In chats, the sidebar docks above 120 columns.
+  const shown = () => props.list.length > 0 && (
+    (props.api.route.current.name === "home" && size().height >= 26) ||
+    (props.api.route.current.name === "session" && size().width <= 120 && size().height >= 12)
+  )
   return (
     <Show when={shown()}>
-      <Strip api={props.api} marks={props.marks} list={props.list} moving={props.moving} width={size().width} />
+      <Strip api={props.api} marks={props.marks} list={props.list} width={size().width} />
     </Show>
   )
 }
@@ -253,18 +193,18 @@ export default {
   async tui(api) {
     const marks = readMarks()
     if (!marks) return
-    const { list, moving } = createRoot((dispose) => {
+    const list = createRoot((dispose) => {
       api.lifecycle.onDispose(dispose)
-      return createState(api)
+      return watchNotes(api)
     })
     api.slots.register({
       order: -200,
       slots: {
         sidebar_content() {
-          return <Show when={list().length > 0}><Section api={api} marks={marks} list={list()} moving={moving()} /></Show>
+          return <Show when={list().length > 0}><Section api={api} marks={marks} list={list()} /></Show>
         },
         app_bottom() {
-          return <NarrowStrip api={api} marks={marks} list={list()} moving={moving()} />
+          return <AgentStrip api={api} marks={marks} list={list()} />
         },
       },
     })

@@ -2,7 +2,7 @@
 
 # green-code
 
-A coding agent for the terminal that runs on models served by Ollama on your own machine. It has a green screen with a mascot, a panel that shows the last file the agent changed, and settings for local models.
+A coding agent for the terminal that runs on models served by Ollama on your own machine. It has four terminal looks with animated mascots, a panel that shows the last file the agent changed, and settings for local models.
 
 It keeps its own config files, so a normal `opencode` setup on the same machine is left alone.
 
@@ -78,7 +78,8 @@ It runs with `--auto` here too: the model edits files and runs commands on your 
 | `opencode.json` | The Ollama provider and the list of models, for the machine that runs Ollama. When you are signed in, the launcher writes another one to `~/.config/green-code` from the server's list of models. |
 | `server-url` | The address `green-code login` uses when none is given. `https://not-set.invalid` means not set. |
 | `tui.json` | The `phosphor` theme and the list of screen plugins. |
-| `green-look.tsx`, `look-state.mjs`, `buddy.json`, `phosphor.json` | The look: the plugin that draws it, its logic, the frames of the mascot and the theme. See "The look". |
+| `green-look.tsx`, `look-state.mjs`, `buddy.json`, `phosphor.json`, `looks/` | Terminal themes, mascot frames and brightness samples for the brain. |
+| `green-attached.tsx`, `attached-state.mjs`, `agents.json` | The list of attached agents and their single-line terminal badges. |
 | `follow-edits.tsx`, `latest-edit.mjs` | The "Latest edit" panel. In a wide terminal it sits in the sidebar and shows the last diff, up to 48 lines. At 120 columns or less it is a two line strip at the bottom. |
 | `chrome-toggle.mjs`, `browser-mcp` | `/chrome`: the switch inside the screen, and the script that starts the browser tools. |
 | `claude-import.py` | `green-code import`. Needs Python 3. |
@@ -224,9 +225,20 @@ These models have no dependable step in between, which is why there are only two
 
 ## The look
 
-The full screen view has a mascot, Buddy, a small chip with a face. On the start screen he sits next to a greeting, the model and the folder you are in. In a chat, only his face shows, at the right end of the prompt box. It changes while the model thinks or writes a file, when a step fails and when an answer is done. On a narrow screen he is drawn smaller, and on a very short one he is left out.
+Type `/look` or open **Terminal look** in `/config`. Your choice is saved for the next start.
 
-The colours are a theme called PHOSPHOR, green on black. `/themes` picks another one.
+| Look | Default mascot | Brain |
+| --- | --- | --- |
+| PHOSPHOR (default) | Bold Buddy | Green on black |
+| Matrix | Buddy | Falling green characters |
+| Blade Runner Amber | Visor | Amber scan lines |
+| Cyberpunk Neon | Core | Cyan and magenta pulses |
+
+In `/config`, press Enter on **Mascot style** to keep a particular character across looks. Choose **Theme default** to follow the table again. **Brain art** cycles through Blocks, ASCII and Off. **Reduce motion** freezes the animations. The wider theme list is still available through `/themes`.
+
+The brain uses ordinary terminal cells and true colour. It disappears first as the window shrinks. The mascot sits next to the greeting, model and folder, switches to a smaller drawing on narrow screens and disappears on very short screens. In a chat, the face at the right end of the prompt changes while the model thinks or writes a file, when a step fails and when an answer is done.
+
+When other agents are attached, their badges and names share a line on the home screen. A chat shows them in the sidebar or along the bottom if the terminal is narrow.
 
 The greeting uses the name you signed in with. It is saved in `~/.config/green-code` when you sign in and removed when you sign out. If you signed in before green-code had the greeting, it has no name until you sign in again.
 

@@ -2,6 +2,11 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import {
+  brainRows,
+  brainWidth,
+  lookFor,
+  looks,
+  mascotFor,
   faceState,
   frameAt,
   greeting,
@@ -14,6 +19,47 @@ import {
 } from "../look-state.mjs"
 
 const buddy = JSON.parse(readFileSync(new URL("../buddy.json", import.meta.url), "utf8"))
+
+test("bundled looks have matching themes, default characters and explicit overrides", () => {
+  assert.equal(looks.length, 4)
+  assert.equal(lookFor("custom"), undefined)
+  assert.equal(mascotFor("custom", "../../bad"), "bold")
+  for (const look of looks) {
+    const file = (look.id === "phosphor" ? "../" : "../looks/") + look.id + ".json"
+    const theme = JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8"))
+    assert.match(theme.defs[theme.theme.primary], /^#[0-9A-F]{6}$/i)
+    assert.equal(look.scale.split(" ").length, 12)
+    assert.equal(mascotFor(look.id, "auto"), look.mascot)
+    for (const choice of ["buddy", "core", "visor", "bold"]) assert.equal(mascotFor(look.id, choice), choice)
+  }
+})
+
+test("the brain fits the terminal and both drawing modes keep fixed widths", () => {
+  const art = JSON.parse(readFileSync(new URL("../looks/brain.json", import.meta.url), "utf8"))
+  assert.equal(brainWidth(80, 50), 0)
+  assert.equal(brainWidth(160, 24), 0)
+  for (let w = 30; w <= 220; w += 3) {
+    for (let h = 14; h <= 64; h++) {
+      const width = brainWidth(w, h)
+      if (width) {
+        assert.ok(art[width] && width + 66 <= w)
+        assert.ok(art[width].length / 2 + 16 <= h)
+      }
+    }
+  }
+  for (const [width, samples] of Object.entries(art)) {
+    assert.equal(samples.length, Number(width) * 2 / 3)
+    assert.ok(samples.every((row) => /^[0-9ab]+$/.test(row) && row.length === Number(width)))
+    for (const look of looks) for (const mode of ["blocks", "ascii"]) {
+      const rows = brainRows(samples, look.id, mode, 5)
+      assert.equal(rows.length, samples.length / 2)
+      for (const row of rows) {
+        assert.equal(row.map((run) => run.text).join("").length, Number(width))
+        assert.ok(row.every((run) => run.fg >= 0 && run.fg < 12 && run.bg >= 0 && run.bg < 12))
+      }
+    }
+  }
+})
 
 const first = { ms: 100, rows: ["a"], fg: ["G"], bg: ["."] }
 const second = { ms: 200, rows: ["b"], fg: ["G"], bg: ["."] }

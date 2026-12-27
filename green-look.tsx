@@ -4,9 +4,10 @@ import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { TuiPluginApi, TuiPluginModule } from "@opencode-ai/plugin/tui"
+import { RGBA, StyledText, type TextRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createRoot, createSignal, Index, onCleanup, Show, untrack } from "solid-js"
-import { faceState, frameAt, greeting, layout, remarkAt, runs, shortPath, totalMs } from "./look-state.mjs"
+import { brainRows, brainWidth, faceState, frameAt, greeting, layout, lookFor, looks, mascotFor, remarkAt, runs, shortPath, totalMs } from "./look-state.mjs"
 
 type Frame = { ms: number; rows: string[]; fg: string[]; bg: string[] }
 type Art = {
@@ -24,6 +25,8 @@ const shortestFrameMs = 125
 const remarkMs = 8000
 const doneMs = 6000
 const restMs = 120_000
+// The launcher sets this for local and signed-in starts. Only the screen needs the extra assets.
+const lookDir = join(process.env.GREEN_CODE_HOME || dirname(fileURLToPath(import.meta.url)), "looks")
 
 // A letter of some languages takes two places on the screen, so nothing is measured by its length.
 const cells = (text: string) => Bun.stringWidth(text)
@@ -38,15 +41,35 @@ function goodFrames(frames: any) {
 }
 
 // Without a usable file the screen still opens, with text only.
-function readArt(): Art | undefined {
+function readArt(id: string): Art | undefined {
   try {
-    const art = JSON.parse(readFileSync(new URL("./buddy.json", import.meta.url), "utf8"))
+    const path = id === "bold" ? new URL("./buddy.json", import.meta.url) : join(lookDir, id + ".json")
+    const art = JSON.parse(readFileSync(path, "utf8"))
     const faces = ["idle", "thinking", "writing", "error", "done"].map((state) => art.face.states[state])
     const all = [art.big.states.wake, art.big.states.idle, art.phone.states.idle, ...faces]
     const colors = Object.values(art.palette)
     if (!colors.every((color) => /^#[0-9a-f]{6}$/i.test(String(color)))) return
     if (all.every(goodFrames) && Array.isArray(art.remarks)) return art
   } catch {}
+}
+
+function selectedArt(api: TuiPluginApi) {
+  const cache = new Map<string, Art | undefined>()
+  const read = (id: string) => {
+    if (!cache.has(id)) cache.set(id, readArt(id))
+    return cache.get(id)
+  }
+  return createMemo(() => {
+    const theme = api.theme.selected
+    const id = mascotFor(theme, api.kv.get("green_code_character", "auto"))
+    const art = read(id) ?? read("bold")
+    const look = lookFor(theme)
+    if (!art || !look || theme === "phosphor") return art
+    const ramp = look.scale.split(" ").map((value) => "#" + value)
+    const palette = { ...art.palette, ".": ramp[0], P: ramp[1], U: ramp[4], G: ramp[8], L: ramp[9], S: ramp[10], M: ramp[11] }
+    if (theme === "cyberpunk-neon") Object.assign(palette, { G: ramp[10], S: ramp[7], L: ramp[6] })
+    return { ...art, palette }
+  })
 }
 
 // Every wake up costs the program about 25 ms of processor time, however little is drawn. So
@@ -256,7 +279,7 @@ function fitPath(path: string, max: number) {
   return shortPath(path, homedir(), letters)
 }
 
-function StartBlock(props: { api: TuiPluginApi; art?: Art; model?: Model }) {
+function StartBlock(props: { api: TuiPluginApi; art?: Art; model?: Model; width?: number }) {
   const size = useTerminalDimensions()
   const theme = () => props.api.theme.current
   const shape = createMemo(() => (props.art && wanted(props.api, "mascot") ? layout(size().width, size().height) : "bare"))
@@ -265,7 +288,7 @@ function StartBlock(props: { api: TuiPluginApi; art?: Art; model?: Model }) {
   const airy = () => wide() || roomy(size())
   const gap = 5
   // The prompt box is at most 75 columns wide, and the page keeps 2 free on each side.
-  const max = () => Math.min(75, size().width - 4) - (wide() ? props.art!.big.cols + gap : 0)
+  const max = () => (props.width ?? Math.min(75, size().width - 4)) - (wide() ? props.art!.big.cols + gap : 0)
   const name = () => cut(props.model?.name ?? "", max())
   const provider = () => {
     const text = props.model?.provider ? ` · ${props.model.provider}` : ""
@@ -278,9 +301,10 @@ function StartBlock(props: { api: TuiPluginApi; art?: Art; model?: Model }) {
       </Show>
       <Show when={shape() === "narrow" && airy()}><box height={1} /></Show>
       <box flexShrink={0} flexDirection="column" alignItems={wide() ? "flex-start" : "center"} paddingLeft={wide() ? gap : 0}>
+        <Show when={max() >= 63 && props.width}><Wordmark api={props.api} /></Show>
         <text fg={theme().text} wrapMode="none"><b>{cut(greeting(process.env.GREEN_CODE_USER), max())}</b></text>
         <Show when={airy()}><box height={1} /></Show>
-        <text fg={theme().primary} wrapMode="none"><b>{product}</b></text>
+        <Show when={!props.width || max() < 63}><text fg={theme().primary} wrapMode="none"><b>{product}</b></text></Show>
         <box flexDirection="row" height={1}>
           <text fg={theme().text} wrapMode="none">{name()}</text>
           <text fg={theme().accent} wrapMode="none">{provider()}</text>
@@ -288,6 +312,71 @@ function StartBlock(props: { api: TuiPluginApi; art?: Art; model?: Model }) {
         <text fg={theme().textMuted} wrapMode="none">{fitPath(folder(props.api), max())}</text>
       </box>
     </box>
+  )
+}
+
+function Wordmark(props: { api: TuiPluginApi }) {
+  const theme = () => props.api.theme.current
+  const rows = [
+    " ▄▄▄▄ ▄ ▄▄▄  ▄▄▄   ▄▄▄  ▄▄▄▄         ▄▄▄▄  ▄▄▄   ▄▄▄█  ▄▄▄ ",
+    "█   █ █▀    █▄▄▄█ █▄▄▄█ █   █  ▄▄▄▄ █     █   █ █   █ █▄▄▄█",
+    " ▀▀▀█ █     ▀▄▄▄▄ ▀▄▄▄▄ █   █        ▀▄▄▄ ▀▄▄▄▀ ▀▄▄▄█ ▀▄▄▄▄ ▄▄▄",
+    " ▀▀▀",
+  ]
+  return <box height={5} flexDirection="column">
+    <Index each={rows}>{(line, i) => <text fg={i === 0 ? theme().secondary : theme().primary} wrapMode="none">{line()}</text>}</Index>
+  </box>
+}
+
+// One text buffer for the whole illustration, including its blank cells.
+function Brain(props: { api: TuiPluginApi; samples: string[]; mode: string }) {
+  const [tick, setTick] = createSignal(0)
+  createEffect(() => {
+    if (resting() || !props.api.kv.get("animations_enabled", true) || props.api.ui.dialog.open) return
+    const timer = setInterval(() => setTick((value) => value + 1), 250)
+    onCleanup(() => clearInterval(timer))
+  })
+  const scale = createMemo(() => (lookFor(props.api.theme.selected) ?? looks[0]).scale.split(" ").map((s) => RGBA.fromHex("#" + s)))
+  const picture = createMemo(() => {
+    const colors = scale()
+    const rows = brainRows(props.samples, props.api.theme.selected, props.mode, tick())
+    return new StyledText(rows.flatMap((row, y) => row.map((run, i) => ({
+      __isChunk: true as const, fg: colors[run.fg], bg: colors[run.bg],
+      text: (y && !i ? "\n" : "") + run.text,
+    }))))
+  })
+  // JSX coerces the content prop to a string. The actual text buffer accepts styled chunks.
+  let buffer: TextRenderable | undefined
+  createEffect(() => {
+    if (buffer && !buffer.isDestroyed) buffer.content = picture()
+  })
+  return <text ref={buffer} flexShrink={0} width={props.samples[0].length} height={props.samples.length / 2} wrapMode="none" />
+}
+
+function Home(props: { api: TuiPluginApi; art?: Art; model?: Model }) {
+  const size = useTerminalDimensions()
+  const mode = () => props.api.kv.get<string>("green_code_brain", "blocks")
+  const room = () => size().width - 4
+  let data: Record<string, string[]> | undefined
+  const samples = createMemo(() => {
+    if (mode() === "off" || !lookFor(props.api.theme.selected)) return
+    const width = brainWidth(room(), size().height)
+    if (!width) return
+    try {
+      data ??= JSON.parse(readFileSync(join(lookDir, "brain.json"), "utf8"))
+      const rows = data?.[width]
+      if (Array.isArray(rows) && rows.length === width * 2 / 3 &&
+          rows.every((row) => typeof row === "string" && row.length === width && /^[0-9ab]+$/.test(row))) return rows
+    } catch {}
+  })
+  const left = () => Math.min(90, room() - (samples()?.[0].length ?? 0) - 6)
+  return (
+    <Show when={samples()} fallback={<StartBlock {...props} />}>
+      {(art) => <box flexDirection="row" alignItems="center" flexShrink={0} gap={6}>
+        <box width={left()} flexShrink={0}><StartBlock {...props} width={left()} /></box>
+        <Brain api={props.api} samples={art()} mode={mode()} />
+      </box>}
+    </Show>
   )
 }
 
@@ -321,9 +410,13 @@ function Footer(props: { api: TuiPluginApi }) {
     }
   })
   const shown = () => servers().on > 0 || servers().failed
+  const stamp = () => {
+    const look = lookFor(props.api.theme.selected)
+    return look && size().width >= 90 ? `${look.title}  /look   ·   ${product}` : product
+  }
   const left = () => {
     const branch = props.api.state.vcs?.branch
-    const max = size().width - 4 - product.length - 4 - (shown() ? 18 : 0)
+    const max = size().width - 4 - cells(stamp()) - 4 - (shown() ? 18 : 0)
     return fitPath(folder(props.api) + (branch ? `:${branch}` : ""), max)
   }
   return (
@@ -337,7 +430,7 @@ function Footer(props: { api: TuiPluginApi }) {
         </box>
       </Show>
       <box flexGrow={1} />
-      <text fg={theme().textMuted} flexShrink={0} wrapMode="none">{product}</text>
+      <text fg={theme().textMuted} flexShrink={0} wrapMode="none">{stamp()}</text>
     </box>
   )
 }
@@ -395,17 +488,21 @@ function keepTitle(api: TuiPluginApi) {
 // Installing is the only way to load a theme. It also leaves a copy in a folder of the program,
 // where every other setup of it on this computer would list the theme, and where an older copy
 // wins over a newer file. The theme stays loaded without the copy.
-async function loadTheme(api: TuiPluginApi) {
-  const file = "phosphor.json"
+async function loadTheme(api: TuiPluginApi, name: string) {
+  const file = name + ".json"
   const config = api.state.path.config || join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "opencode")
   // The second place is used when the screen starts in a folder that contains the settings.
   const beside = dirname(process.env.OPENCODE_TUI_CONFIG || fileURLToPath(import.meta.url))
   const places = [join(config, "themes", file), join(beside, ".opencode", "themes", file)]
   const empty = places.filter((place) => !existsSync(place))
-  await api.theme.install(fileURLToPath(new URL(`./${file}`, import.meta.url))).catch(() => {})
+  const source = name === "phosphor" ? fileURLToPath(new URL("./phosphor.json", import.meta.url)) : join(lookDir, file)
+  if (!existsSync(source)) return
+  await api.theme.install(source).catch(() => {})
   for (const place of empty) {
     // A copy that cannot be removed must not cost the whole look.
-    try { rmSync(place, { force: true }) } catch {}
+    try {
+      if (existsSync(place) && readFileSync(place).equals(readFileSync(source))) rmSync(place)
+    } catch {}
   }
 }
 
@@ -433,33 +530,33 @@ function keepTheme(api: TuiPluginApi) {
 export default {
   id: "green-code-look",
   async tui(api) {
-    const art = readArt()
     const [model, setModel] = createSignal<Model | undefined>(undefined, {
       equals: (a, b) => a?.name === b?.name && a?.provider === b?.provider,
     })
-    await loadTheme(api)
+    for (const look of looks) await loadTheme(api, look.id)
 
-    createRoot((dispose) => {
+    const art = createRoot((dispose) => {
       api.lifecycle.onDispose(dispose)
       keepTitle(api)
       keepTheme(api)
       watchKeys(api)
+      return selectedArt(api)
     })
 
     api.slots.register({
       order: -100,
       slots: {
         home_logo() {
-          return <StartBlock api={api} art={art} model={model() ?? configModel(api)} />
+          return <Home api={api} art={art()} model={model() ?? configModel(api)} />
         },
         home_prompt_right() {
-          return <PromptFace api={api} art={art} state="idle" onModel={setModel} />
+          return <PromptFace api={api} art={art()} state="idle" onModel={setModel} />
         },
         session_prompt_right(_context, props) {
-          return <ChatFace api={api} art={art} sessionID={props.session_id} />
+          return <ChatFace api={api} art={art()} sessionID={props.session_id} />
         },
         home_bottom() {
-          return <Show when={wanted(api, "remarks") && art}>{(art) => <Remark api={api} remarks={art().remarks} />}</Show>
+          return <Show when={wanted(api, "remarks") && art()}>{(selected) => <Remark api={api} remarks={selected().remarks} />}</Show>
         },
         home_footer() {
           return <Footer api={api} />

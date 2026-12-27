@@ -9,7 +9,7 @@ import {
   clean, effortChoices, fit, hintRow, lastUsage, move, nameRoom, nextValue, parseAutoApprove, stepsTo, valueColumn, visible,
   windowOf,
 } from "./config-state.mjs"
-import { shortPath } from "./look-state.mjs"
+import { lookFor, looks, mascotChoices, shortPath } from "./look-state.mjs"
 
 type Row = {
   name: string
@@ -228,6 +228,22 @@ function connected(servers: Servers) {
   return all.length ? `${count} of ${all.length} connected` : "none set up"
 }
 
+function openLook(api: TuiPluginApi) {
+  api.ui.dialog.replace(() => (
+    <api.ui.DialogSelect
+      title="Terminal look"
+      current={api.theme.selected}
+      options={looks.map(({ id, title, description }) => ({ title, description, value: id }))}
+      onSelect={({ value }) => {
+        api.ui.dialog.clear()
+        if (!api.theme.set(value)) {
+          api.ui.toast({ variant: "error", message: "Could not load the theme. Check the looks folder." })
+        }
+      }}
+    />
+  ))
+}
+
 function createRows(api: TuiPluginApi, state: State, prompt: () => Prompt | undefined) {
   // A row for one saved key of the program. `stored` says what the program keeps for each word.
   const saved = (name: string, key: string, stored: Record<string, unknown>, fallback: string): Row => {
@@ -257,8 +273,8 @@ function createRows(api: TuiPluginApi, state: State, prompt: () => Prompt | unde
     }]
   }
 
-  // Phosphor has only dark colours, so the row would do nothing there.
-  const brightness = (): Row[] => api.theme.selected === "phosphor" ? [] : [{
+  // The bundled terminal looks have no separate light palette.
+  const brightness = (): Row[] => lookFor(api.theme.selected) ? [] : [{
     name: "Light or dark",
     value: api.kv.get("theme_mode_lock") ?? "auto",
     values: ["auto", "dark", "light"],
@@ -323,6 +339,9 @@ function createRows(api: TuiPluginApi, state: State, prompt: () => Prompt | unde
       },
       picker("Model", prompt()?.name ?? "none", "model.list"),
       ...effort(),
+      picker("Terminal look", lookFor(theme)?.title ?? "custom", "green-code.look"),
+      saved("Mascot style", "green_code_character", mascotChoices, "Theme default"),
+      saved("Brain art", "green_code_brain", { Blocks: "blocks", ASCII: "ascii", Off: "off" }, "Blocks"),
       picker("Theme", theme === "opencode" ? "standard" : theme, "theme.switch"),
       saved("Reduce motion", "animations_enabled", { on: false, off: true }, "off"),
       saved("Mascot on the start screen", "green_code_mascot", yes, "on"),
@@ -657,6 +676,14 @@ export default {
     applyNotices(api)
     api.keymap.registerLayer({
       commands: [{
+        namespace: "palette",
+        name: "green-code.look",
+        title: "Terminal look",
+        desc: "Choose a terminal theme and its matching mascot",
+        category: "green-code",
+        slashName: "look",
+        run: () => openLook(api),
+      }, {
         namespace: "palette",
         name: "green-code.config",
         title: "Settings",

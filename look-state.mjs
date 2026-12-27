@@ -87,3 +87,83 @@ export function faceState(state, sessionID, finishedAt, now) {
     return "idle"
   }
 }
+
+// The theme identifiers are also the names of the shipped theme files.
+export const looks = [
+  { id: "phosphor", title: "PHOSPHOR", mascot: "bold", description: "Green on black with Bold Buddy",
+    scale: "000000 06160C 092A16 0B4623 106434 118947 16AE59 1CD569 28F778 5EFF93 99FFB4 D9FFE8" },
+  { id: "matrix-green", title: "Matrix", mascot: "buddy", description: "Green character rain with Buddy",
+    scale: "010603 021408 052610 084717 056520 048223 0DA633 19C746 26EE47 62FF5D A5FF92 E3FFCF" },
+  { id: "blade-amber", title: "Blade Runner Amber", mascot: "visor", description: "Amber scan lines with Visor",
+    scale: "100903 1C0C02 371703 4F1F04 752902 99360A D34D0F EE7413 FF9C1C FFC242 FFE681 FFF4CA" },
+  { id: "cyberpunk-neon", title: "Cyberpunk Neon", mascot: "core", description: "Cyan and magenta with Core",
+    scale: "08061B 120C29 25104F 481680 6E20AA AC27CA F139CA FF71CE 747BFF 459EFF 4CF7FF DDFFFF" },
+]
+
+export const mascotChoices = { "Theme default": "auto", "Bold Buddy": "bold", Buddy: "buddy", Visor: "visor", Core: "core" }
+
+export function lookFor(theme) {
+  return looks.find((look) => look.id === theme)
+}
+
+export function mascotFor(theme, choice) {
+  return looks.find((look) => look.mascot === choice)?.mascot ?? lookFor(theme)?.mascot ?? "bold"
+}
+
+// Keep the greeting legible. Very wide screens also have room for the wordmark.
+export function brainWidth(width, height) {
+  const left = width >= 150 ? 90 : 60
+  const room = Math.min(width - left - 6, 3 * (height - 16), 90)
+  return room < 30 ? 0 : 6 * Math.floor(room / 6)
+}
+
+// Two brightness samples per cell. Never draw characters from the data file.
+export function brainRows(samples, style, mode, tick) {
+  const height = samples.length / 2
+  const width = samples[0].length
+  const scan = tick % (height + 10) - 2
+  const rain = "01+-:/=#01AEF<>?10"
+  const ascii = " .:i+*=xoO#@"
+  const rows = []
+  for (let y = 0; y < height; y++) {
+    const row = []
+    for (let x = 0; x < width; x++) {
+      let a = parseInt(samples[2*y][x], 16)
+      let b = parseInt(samples[2*y+1][x], 16)
+      let text = " ", fg = 0, bg = 0
+      if (a || b) {
+        if (y === scan) {
+          a = Math.min(a + 2, 11)
+          b = Math.min(b + 2, 11)
+        }
+        fg = Math.max(a, b)
+        if (mode === "ascii") {
+          const level = Math.floor((fg + a + b) / 3)
+          text = ascii[level]
+          fg = Math.min(11, level + 3)
+        } else {
+          text = a === b ? "█" : a > b ? "▀" : "▄"
+          bg = Math.min(a, b)
+        }
+      } else if (style === "matrix-green" && x % 2) {
+        const head = (Math.floor(tick * (3 + x % 5) / 5) + x*x*5 + 13*x) % (height + 10)
+        if (head >= y && head - y < 9) {
+          text = rain[(x*7 + y*y + Math.floor(tick/3)) % rain.length]
+          fg = head === y ? 7 : 4 - Math.floor((head-y)/3)
+        }
+      } else if (style === "blade-amber" && (y % 2 || y === scan)) {
+        text = y === scan ? "━" : "─"
+        fg = y === scan ? 6 : 2
+      } else if (style === "cyberpunk-neon" && y % 3 === 2) {
+        const pulse = (tick * 2 + y*7) % width
+        fg = x >= pulse && x < pulse + 3 ? 6 : 3
+        text = "─"
+      }
+      const last = row.at(-1)
+      if (last && last.fg === fg && last.bg === bg) last.text += text
+      else row.push({ text, fg, bg })
+    }
+    rows.push(row)
+  }
+  return rows
+}

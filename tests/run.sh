@@ -1026,6 +1026,9 @@ echo alex > "$look_settings/user"
 look '' logout
 if [[ -e $look_settings/user ]]; then fail 'signing out when not signed in removes the name'; else pass; fi
 if out=$(python3 "$repo/tests/frames.py" "$repo/buddy.json" 2>&1); then pass; else fail 'the frames in buddy.json' "$out"; fi
+for mascot in buddy visor core; do
+    if out=$(python3 "$repo/tests/frames.py" "$repo/looks/$mascot.json" 2>&1); then pass; else fail "the frames in looks/$mascot.json" "$out"; fi
+done
 if out=$(python3 "$repo/tests/marks.py" "$repo/agents.json" 2>&1); then pass; else fail 'the marks in agents.json' "$out"; fi
 if command -v node > /dev/null 2>&1; then
     if out=$(node --test "$repo/tests/look-state.test.mjs" 2>&1); then pass; else fail 'tests/look-state.test.mjs' "$out"; fi
