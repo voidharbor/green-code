@@ -26,6 +26,7 @@ TEST_BASH=/path/to/bash-3.2 bash tests/run.sh
 - Sentences the launcher prints are pinned by `tests/run.sh` and read by programs as well as people. Change the test in the same commit.
 - Other agents start `green-code run` and read what it prints. Nothing decorative goes to its output, and nothing may slow its start.
 - `green-code run` must never wait on an input nobody writes to. Started by a program it reads standard input only from a file or with `--stdin`. The engine alone would wait forever on an input that stays open.
+- Only `launch()` decides whether the model may ask a stronger model (ultracode): for a person at a terminal who is signed in, never for a start by an agent or a program, never on the computer that serves the model. It hands the permission over as its own process number and drops whatever came in through the environment. No key or login of another service is stored or passed on.
 - `rules.md` is read by the model in every chat. Keep it short: each line costs context on a small model. `check-rule.md` is added to it only while the project-check setting is on, and the same goes for its length.
 - The repo is public. No server addresses, names of people, personal paths or business details in any file or commit message.
 - Commits: one line that says what changed. Stage files by name.

@@ -12,6 +12,7 @@ answer=
 code=
 work=
 tty_state=
+helper=
 caller_umask=$(umask)
 umask 077
 
@@ -219,7 +220,7 @@ make_config() {
         [[ $names != *" $model "* ]] || continue
         names="$names$model "
         [[ -n $first ]] || first=$model
-        printf -v entry '"%s": {"name": "%s", "tool_call": true, "reasoning": true, "temperature": true, "limit": {"context": %s, "output": 8192}, "variants": {"auto": {}, "fast": {"reasoningEffort": "none"}}}' \
+        printf -v entry '"%s": {"name": "%s", "tool_call": true, "reasoning": true, "temperature": true, "limit": {"context": %s, "output": 8192}, "variants": {"auto": {}, "fast": {"reasoningEffort": "none"}, "ultracode": {}}}' \
             "$model" "$model" "$context"
         models="$models${models:+, }$entry"
     done < "$work/reply"
@@ -534,8 +535,41 @@ own_title() {
     export OPENCODE_DISABLE_TERMINAL_TITLE=1
 }
 
+# A person typed this at a terminal, and it runs neither inside a coding agent nor below an
+# engine. The name in GREEN_CODE_AGENT is not asked here: any caller can set that.
+started_by_person() {
+    [[ -t 0 && -t 1 ]] || return 1
+    [[ -z ${OPENCODE:-}${CLAUDECODE:-}${AI_AGENT:-}${CODEX_THREAD_ID:-}${GEMINI_CLI:-}${GREEN_CODE_BELOW:-} ]]
+}
+
+# find_helper NAME: sets $helper to the full path of that program, or to nothing. A name that
+# PATH resolves through "." or another relative folder is not taken: a project could hold a
+# file of that name. The two folders are where the program's own installers put it.
+find_helper() {
+    local found
+    helper=
+    for found in "$(type -P "$1" 2> /dev/null || true)" "$HOME/.local/bin/$1" "$HOME/.claude/local/$1"; do
+        if [[ $found == /* && -f $found && -x $found ]]; then
+            helper=$found
+            return 0
+        fi
+    done
+}
+
+# ultracode: the model may put written questions to a stronger model, which is the person's
+# own Claude on this computer. Only for a person at a terminal who is signed in to a server:
+# not signed in means this computer serves the model itself, and from there nothing calls out.
+# The plugin takes the permission only from the process that started it, known by its number.
+allow_helpers() {
+    started_by_person || return 0
+    signed_in || return 0
+    find_helper claude
+    [[ -n $helper ]] || return 0
+    export GREEN_CODE_HELPER_CLAUDE="$helper" GREEN_CODE_HELPERS=claude GREEN_CODE_ULTRA=$$
+}
+
 launch() {
-    local auto=--auto choice= check=
+    local auto=--auto choice= check= name
     # exec skips the EXIT trap.
     cleanup
     umask "$caller_umask"
@@ -545,7 +579,7 @@ launch() {
     if [[ $choice == off ]]; then
         auto=
         # This goes on top of the config. With no screen to ask on, an ask is a no.
-        export OPENCODE_PERMISSION='{"edit": "ask", "bash": "ask", "webfetch": "ask", "external_directory": "ask"}'
+        export OPENCODE_PERMISSION='{"edit": "ask", "bash": "ask", "webfetch": "ask", "external_directory": "ask", "ask_stronger_model": "ask"}'
     fi
     # OpenCode's own installer puts it in the first folder and does not always add that
     # to PATH. A command sent over ssh gets a short PATH without the second one.
@@ -566,6 +600,11 @@ launch() {
     # The kit that "green-code import" writes loads the file this names as instructions for
     # the model. Only green-code may decide that, so one that came in from outside is dropped.
     unset GREEN_CODE_MEMORY
+    # Whether the model may ask a stronger model is decided further down, for this start
+    # only. What came in from outside does not count.
+    for name in GREEN_CODE_ULTRA ${!GREEN_CODE_HELPER@}; do
+        unset "$name"
+    done
     # What "green-code import" wrote: this person's own skills, commands and MCP servers.
     if [[ -d $settings/kit ]]; then
         export OPENCODE_CONFIG_DIR="$settings/kit"
@@ -577,14 +616,27 @@ launch() {
         # never sends anything, and the run would wait forever. So for a program the
         # input is read only from a file, or when --stdin asks for it. A person at a
         # terminal can pipe text in as before.
-        local word words=() input=
+        local word before= words=() input= ultra= attach=
         for word in "$@"; do
-            if [[ $word == --stdin ]]; then
-                input=wanted
-            else
-                words+=("$word")
-            fi
+            case $word in
+                --stdin)
+                    input=wanted
+                    before=$word
+                    continue
+                    ;;
+                --variant=ultracode) ultra=asked ;;
+                ultracode) [[ $before != --variant ]] || ultra=asked ;;
+                --attach | --attach=*) attach=yes ;;
+            esac
+            words+=("$word")
+            before=$word
         done
+        if [[ -n $ultra ]]; then
+            # A run on another server has no helpers either: the tool would live over there.
+            [[ -n $attach ]] || allow_helpers
+            # Otherwise the caller would believe it had ultracode.
+            [[ -n ${GREEN_CODE_ULTRA:-} ]] || printf '%s\n' 'ultracode is not available for this run, going on without it.' >&2
+        fi
         if [[ -z $input && ! -t 0 && ! -t 1 && ! -f /dev/fd/0 ]]; then
             exec < /dev/null
         fi
@@ -606,6 +658,7 @@ launch() {
     fi
     own_title
     export GREEN_CODE_ATTACHED="$settings/attached"
+    allow_helpers
     leave_note screen "$@"
     exec opencode ${auto:+"$auto"} "$@"
 }

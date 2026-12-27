@@ -50,7 +50,8 @@
             "auto": {},
             "fast": {
               "reasoningEffort": "none"
-            }
+            },
+            "ultracode": {}
           }
         },
         "qwen4-3bit": {
@@ -66,7 +67,8 @@
             "auto": {},
             "fast": {
               "reasoningEffort": "none"
-            }
+            },
+            "ultracode": {}
           }
         },
         "qwen4-3bit-abliterated": {
@@ -82,7 +84,8 @@
             "auto": {},
             "fast": {
               "reasoningEffort": "none"
-            }
+            },
+            "ultracode": {}
           }
         },
         "nemotron-bolt": {
@@ -98,7 +101,8 @@
             "auto": {},
             "fast": {
               "reasoningEffort": "none"
-            }
+            },
+            "ultracode": {}
           }
         },
         "ornith-2bit": {
@@ -114,7 +118,8 @@
             "auto": {},
             "fast": {
               "reasoningEffort": "none"
-            }
+            },
+            "ultracode": {}
           }
         }
       }

@@ -64,6 +64,12 @@ fi
 [[ -z ${OPENCODE_RECORD:-} ]] || echo "${OPENCODE_DISABLE_AUTOUPDATE-unset}" > "$OPENCODE_RECORD-update"
 [[ -z ${OPENCODE_RECORD:-} ]] || echo "${GREEN_CODE_MEMORY-unset}" > "$OPENCODE_RECORD-memory"
 [[ -z ${OPENCODE_RECORD:-} ]] || echo "${GREEN_CODE_CHECK_RULE-unset}" > "$OPENCODE_RECORD-check"
+# Whether it may ask a stronger model: yes only when the number is its own.
+if [[ -n ${OPENCODE_RECORD:-} ]]; then
+    ultra=${GREEN_CODE_ULTRA-unset}
+    [[ $ultra != "$$" ]] || ultra=yes
+    echo "ultra: $ultra helpers: ${GREEN_CODE_HELPERS-unset} claude: ${GREEN_CODE_HELPER_CLAUDE-unset}" > "$OPENCODE_RECORD-ultra"
+fi
 EOF
 chmod +x "$box/bin/opencode"
 
@@ -90,7 +96,7 @@ print(json.dumps({
                     "headers": {"X-Green-Code-Agent": "{env:GREEN_CODE_AGENT}"}},
         "models": {name: {"name": name, "tool_call": True, "reasoning": True, "temperature": True,
                           "limit": {"context": int(context), "output": 8192},
-                          "variants": {"auto": {}, "fast": {"reasoningEffort": "none"}}}
+                          "variants": {"auto": {}, "fast": {"reasoningEffort": "none"}, "ultracode": {}}}
                    for name, context in zip(models[::2], models[1::2])},
     }},
 }))' "$server" "$@"
@@ -337,7 +343,7 @@ project-check  off' "$out"
 not_started 'settings after auto-approve off: opencode stays closed'
 launch '' run 'fix the test'
 has 'off, run: no --auto' 'args: [run] [fix the test]' "$(recorded)"
-has 'off, run: the model has to ask' 'permission: {"edit": "ask", "bash": "ask", "webfetch": "ask", "external_directory": "ask"}' "$(recorded)"
+has 'off, run: the model has to ask' 'permission: {"edit": "ask", "bash": "ask", "webfetch": "ask", "external_directory": "ask", "ask_stronger_model": "ask"}' "$(recorded)"
 launch ''
 has 'off, start: no --auto' 'args: []' "$(recorded)"
 launch '' settings auto-approve on
@@ -1405,7 +1411,7 @@ assert config["mcp"]["chrome"] == {"type": "local", "command": ["{env:GREEN_CODE
                                    "enabled": False, "timeout": 120000}, config["mcp"]
 assert "./chrome-toggle.mjs" in tui["plugin"], tui
 for name, model in config["provider"]["ollama"]["models"].items():
-    assert model["variants"] == {"auto": {}, "fast": {"reasoningEffort": "none"}}, name
+    assert model["variants"] == {"auto": {}, "fast": {"reasoningEffort": "none"}, "ultracode": {}}, name
 PYTHON
 same 'the local config holds the browser tools, switched off, and both efforts' 0 "$?"
 
@@ -1690,6 +1696,88 @@ terminal -- "$shell" -c 'echo piped | "$0" "$1" run hello' "$shell" "$launcher"
 same 'a person at a terminal can pipe text in' 'pipe' "$(input_seen)"
 rm -f "$record-input"
 
+echo 'Who may ask a stronger model'
+ultra_seen() { cat "$record-ultra" 2>/dev/null || echo 'opencode was not started'; }
+none='ultra: unset helpers: unset claude: unset'
+unavailable='ultracode is not available for this run, going on without it.'
+stand_in() {
+    mkdir -p "${1%/*}"
+    printf '#!/bin/sh\nexit 0\n' > "$1"
+    chmod +x "$1"
+}
+# person [NAME=VALUE ...] -- [WORD ...]: a person types "green-code WORDS" at a terminal, on a
+# computer where only the folders of this test hold programs.
+person() {
+    local extra=()
+    while [[ $1 != -- ]]; do
+        extra+=("$1")
+        shift
+    done
+    shift
+    rm -f "$record" "$record-ultra"
+    terminal -- env PATH="$box/bin:$box/plain" ${extra[@]+"${extra[@]}"} "$shell" "$launcher" "$@"
+}
+stand_in "$box/bin/claude"
+mine="ultra: yes helpers: claude claude: $box/bin/claude"
+person --
+same 'a person at the full screen may' "$mine" "$(ultra_seen)"
+person -- run --variant ultracode hello
+same 'a person who asks for it in a run may' "$mine" "$(ultra_seen)"
+lacks 'and is told nothing' 'ultracode is not available' "$out"
+same 'the engine still gets the words' 'args: [run] [--auto] [--variant] [ultracode] [hello]' "$(recorded | head -n 1)"
+person -- run --variant=ultracode hello
+same 'asked for with an equals sign' "$mine" "$(ultra_seen)"
+person -- run hello
+same 'a run that does not ask gets none' "$none" "$(ultra_seen)"
+lacks 'a run that does not ask is told nothing' 'ultracode' "$out"
+person -- run --variant fast hello ultracode
+same 'the word alone, as part of the task, is not asking' "$none" "$(ultra_seen)"
+person -- run --variant ultracode --attach http://127.0.0.1:4096 hello
+same 'a run on another server gets none' "$none" "$(ultra_seen)"
+has 'a run on another server is told' "$unavailable" "$out"
+for mark in OPENCODE=1 CLAUDECODE=1 AI_AGENT=claude-code_2-1-358_agent CODEX_THREAD_ID=019b GEMINI_CLI=1 GREEN_CODE_BELOW=1; do
+    person "$mark" --
+    same "none with $mark around" "$none" "$(ultra_seen)"
+done
+person CLAUDECODE=1 GREEN_CODE_ULTRA=1 GREEN_CODE_HELPERS=claude GREEN_CODE_HELPER_CLAUDE=/bin/sh GREEN_CODE_HELPER_CODEX=/bin/sh --
+same 'what came in from outside is dropped' "$none" "$(ultra_seen)"
+person -- serve
+same 'serve gets none' "$none" "$(ultra_seen)"
+person -- attach http://127.0.0.1:4096
+same 'attach gets none' "$none" "$(ultra_seen)"
+person -- session list
+same 'another command gets none' "$none" "$(ultra_seen)"
+rm -f "$record" "$record-ultra"
+launch '' run --variant ultracode hello
+same 'a program that asks gets none' "$none" "$(ultra_seen)"
+has 'a program that asks is told' "$unavailable" "$out"
+same 'a program that asks: status' 0 "$rc"
+same 'a program that asks: the words are passed on' 'args: [run] [--auto] [--variant] [ultracode] [hello]' "$(recorded | head -n 1)"
+launch '' run hello
+lacks 'a program that does not ask is told nothing' 'ultracode' "$out"
+rm -f "$record-ultra"
+launch ''
+same 'a program at the full screen gets none' "$none" "$(ultra_seen)"
+
+# The helper must be a full path: from PATH, or from where its own installer puts it.
+mv "$box/bin/claude" "$box/project/claude"
+person --
+same 'no helper on this computer: none' "$none" "$(ultra_seen)"
+person -- run --variant ultracode hello
+has 'no helper: a person who asks is told' "$unavailable" "$out"
+same 'no helper: status' 0 "$rc"
+rm -f "$record" "$record-ultra"
+# shellcheck disable=SC2016
+terminal -- env PATH=".:$box/bin:$box/plain" "$shell" -c 'cd "$1" && exec "$0" "$2"' "$shell" "$box/project" "$launcher"
+same 'a file of that name in the project, reached through "." in PATH, is not taken' "$none" "$(ultra_seen)"
+rm "$box/project/claude"
+stand_in "$box/home/.local/bin/claude"
+person --
+same 'found where its own installer puts it' "ultra: yes helpers: claude claude: $box/home/.local/bin/claude" "$(ultra_seen)"
+rm "$box/home/.local/bin/claude"
+rmdir "$box/home/.local/bin" "$box/home/.local"
+rm -f "$record-ultra"
+
 echo 'Sign out'
 token=$(cat "$settings/token")
 launch '' logout
@@ -1699,6 +1787,17 @@ has 'server up: with the token' "Bearer $token" "$(last_request)"
 if [[ -e $settings/token || -e $settings/opencode.json ]]; then fail 'server up: token and config are gone'; else pass; fi
 launch ''
 same 'start after signing out' 'Not signed in. Run: green-code login' "$out"
+# Not signed in, this computer serves the model itself, and from there nothing calls out.
+stand_in "$box/bin/claude"
+url_before=$local_url
+local_url=$server
+person --
+has 'not signed in: the full screen starts' 'args: [--auto]' "$(recorded)"
+same 'not signed in: nobody may ask a stronger model' "$none" "$(ultra_seen)"
+person -- run --variant ultracode hello
+has 'not signed in: a person who asks is told' "$unavailable" "$out"
+local_url=$url_before
+rm -f "$box/bin/claude" "$record-ultra"
 launch "anna
 $password
 " login
