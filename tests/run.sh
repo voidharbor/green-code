@@ -118,7 +118,8 @@ local_url=$nothing
 
 in_box() {
     env -i HOME="$box/home" PATH="$box/bin:$PATH" TMPDIR="$box/tmp" LANG="${LANG:-C}" \
-        TERM="${TERM:-dumb}" GREEN_CODE_LOCAL_URL="$local_url" OPENCODE_RECORD="$record" "$@"
+        TERM="${TERM:-dumb}" GREEN_CODE_LOCAL_URL="$local_url" OPENCODE_RECORD="$record" \
+        GIT_CEILING_DIRECTORIES="$box" "$@"
 }
 
 # launch TYPED [ARG ...]: runs the launcher with TYPED as its input.
@@ -181,11 +182,36 @@ green-code run --help' "$out"
     lacks "$word: does not name OpenCode" 'OpenCode' "$out"
     has "$word: effort" '/effort or Ctrl+T switches the effort' "$out"
     has "$word: for agents" 'green-code run --format json "TASK"' "$out"
+    has "$word: project check" 'green-code check ["TASK"]       check a change against the project' "$out"
+    has "$word: project check for agents" 'green-code check --json ["TASK"]       check the change and report coverage as JSON' "$out"
     has "$word: hand-off note" 'starts with the line HAND-OFF' "$out"
     has "$word: standard input" 'some-command | green-code run --stdin "explain this"' "$out"
     has "$word: settings" 'green-code settings auto-approve on|off' "$out"
     not_started "$word: opencode stays closed"
 done
+: > "$control/requests"
+for word in --help -h help; do
+    launch '' check "$word"
+    same "check $word" '0 green-code check ["TASK"] [--json] [--model NAME] [--diff FILE | --base REV]
+                 [--max-seconds N] [--part-tokens N] [--estimate]
+
+Check the working tree against HEAD, including new files that git does not ignore.
+  TASK             what the change is meant to do
+  --json           print all verified lines and coverage as one JSON object
+  --model NAME     use a model from green-code models
+  --diff FILE      check a unified diff without applying it
+  --base REV       compare with this revision instead of HEAD
+  --max-seconds N  stop starting parts after this many seconds
+  --part-tokens N  use parts of 2000 to 60000 tokens
+  --estimate       show the part count and time without asking the model' "$rc $out"
+    not_started "check $word: opencode stays closed"
+done
+for words in '--wrong' '--base HEAD --diff patch' '--part-tokens 1999' '--part-tokens 60001' '--max-seconds -1'; do
+    # shellcheck disable=SC2086
+    launch '' check $words
+    same "check $words" '2 Use green-code check --help to see the options.' "$rc $out"
+done
+same 'check help and wrong options make no requests' '' "$(cat "$control/requests")"
 launch '' run --help
 same 'run --help when signed out: goes to opencode' 'args: [run] [--auto] [--help]' "$(recorded | head -n 1)"
 launch '' session list -h
@@ -350,6 +376,41 @@ same 'an option' "args: [--auto] [--continue]
 $local_env" "$(recorded)"
 local_url=$nothing
 
+echo 'Project check without a sign-in or a git repo'
+project=$box/project
+mkdir "$project/build"
+echo 'hidden generated content' > "$project/build/output"
+echo 'An existing line in a file.' > "$project/alpha"
+printf '%s\n' '--- a/alpha' '+++ b/alpha' '@@ -1 +1 @@' '-old' '+new' > "$box/change"
+chat() {
+    : > "$control/requests"
+    printf '%s\n' "$1" > "$control/chat"
+}
+request_count() { awk 'END {print NR}' "$control/requests"; }
+chat '[]'
+local_url=$server
+launch '' check --diff "$box/change"
+same 'local check' '0 PROJECT CHECK: 1 of 1 parts read, nothing found' "$rc $out"
+not_started 'check never starts the engine'
+same 'just one request' 1 "$(request_count)"
+has 'local check uses the local model' '"model": "qwen4-2bit"' "$(last_request)"
+has 'local check has no token' '"auth": null' "$(last_request)"
+has 'outside git, the folder is read' '### FILE alpha' "$(last_request)"
+lacks 'outside git, build output stays out' 'hidden generated content' "$(last_request)"
+same 'check leaves the file alone' 'An existing line in a file.' "$(cat "$project/alpha")"
+cat "$box/change" > "$project/review.patch"
+printf '%s\n' '--- /dev/null' '+++ b/.env' '@@ -0,0 +1 @@' '+private marker' >> "$project/review.patch"
+chat '[]'
+launch '' check --diff review.patch
+same 'patch in the project' '0 PROJECT CHECK: 1 of 1 parts read, nothing found' "$rc $out"
+lacks 'secret section stays out of both messages' 'private marker' "$(last_request)"
+lacks 'the patch is not also project text' '### FILE review.patch' "$(last_request)"
+has 'the rest of the supplied patch is checked' '+new' "$(last_request)"
+rm "$project/review.patch"
+out=$(env -i HOME="$box/home" PATH="$box/plain" "$shell" "$launcher" check 2>&1)
+same 'missing python' '1 green-code check needs python3. Install it and try again.' "$? $out"
+local_url=$nothing
+
 echo 'Server addresses'
 for address in http://example.com ftp://example.com example.com 'http://localhost@example.com' \
     http://127.0.0.1.example.com 'http://localhost:80@example.com' 'https://name:word@example.com' 'https://'; do
@@ -473,6 +534,369 @@ launch '' whoami please
 same 'whoami with another word: status' 1 "$rc"
 launch '' run --help
 same 'run --help when signed in: goes to opencode' 'args: [run] [--auto] [--help]' "$(recorded | head -n 1)"
+
+echo 'Project check with a sign-in'
+git -C "$project" init -q
+echo 'build/' > "$project/.gitignore"
+printf 'one\nKeep the two  spaces here.\nLast line for the reader.\n' > "$project/alpha"
+printf 'before\n' > "$project/beta"
+printf 'removed later\n' > "$project/old"
+echo 'beta filter=demo diff=demo' > "$project/.gitattributes"
+git -C "$project" add .
+git -C "$project" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -qm start
+chat '[]'
+launch '' check
+same 'no change' '0 PROJECT CHECK: no change to check' "$rc $out"
+launch '' check --json
+same 'no change as JSON' 0 "$rc"
+python3 -c 'import json,sys
+r=json.load(sys.stdin)
+assert r["complete"] and r["no_change"] and r["lines"] == []' <<< "$out"
+same 'no change fields' 0 "$?"
+same 'no change makes no requests' 0 "$(request_count)"
+printf 'staged change\n' >> "$project/alpha"
+git -C "$project" add alpha
+printf 'unstaged change\n' >> "$project/beta"
+# Even reading a working tree diff can otherwise run programs from the project.
+git -C "$project" config filter.demo.clean 'touch should-not-run; cat'
+git -C "$project" config diff.demo.textconv 'touch should-not-run; cat'
+git -C "$project" config diff.external 'touch should-not-run'
+rm "$project/old"
+printf 'new addition\n' > "$project/gamma"
+printf 'private marker\n' > "$project/.env.local"
+git -C "$project" add .env.local
+printf 'binary marker\0end\n' > "$project/blob"
+ln -s .env.local "$project/link"
+echo 'locked marker' > "$project/yarn.lock"
+launch '' check --estimate
+same 'estimate' '0 PROJECT CHECK: would read 1 parts, about 15 seconds' "$rc $out"
+same 'estimate makes no requests' 0 "$(request_count)"
+launch '' check --model missing
+same 'unknown model' '2 Choose a model from green-code models.' "$rc $out"
+launch '' check --base not-a-revision
+same 'unknown base' '1 Could not read that git revision.' "$rc $out"
+launch '' check --diff "$box/missing"
+same 'missing diff' '1 Could not read the diff file.' "$rc $out"
+echo 'http://models.example' > "$settings/server"
+launch '' check
+same 'plain http refused' '1 This server address cannot be used: http://models.example
+The address must start with https://' "$rc $out"
+echo "$server" > "$settings/server"
+mv "$settings/opencode.json" "$box/list"
+launch '' check
+same 'missing list' '1 Could not read the model list. Run: green-code models' "$rc $out"
+config tiny tiny 4096 > "$settings/opencode.json"
+launch '' check --estimate
+same 'no room for the default part size' '2 Choose a part size with --part-tokens for this model.' "$rc $out"
+launch '' check --part-tokens 2000 --estimate
+same 'an explicit size on a small model' '0 PROJECT CHECK: would read 1 parts, about 15 seconds' "$rc $out"
+mv "$box/list" "$settings/opencode.json"
+printf '%07000d' 1 > "$box/long-line"
+launch '' check --diff "$box/long-line"
+same 'no line boundary in a packet' '1 A line of the diff is too long to check.' "$rc $out"
+out=$(cd "$project" && in_box GIT_DIR="$box/missing" "$shell" "$launcher" check 2>&1)
+same 'unreadable repository' '1 Could not read the project.' "$? $out"
+same 'bad input makes no requests' 0 "$(request_count)"
+
+notes='[{"text":"CODE: {code}\n- **FILE:** alpha\n**QUOTE**: Last line for the reader.\n\nWHY: second choice\nFILE: beta\nQUOTE: Keep the two  spaces here.\nWHY: first choice\nFILE: alpha\nQUOTE: Keep the two spaces here.\nWHY: wrong spacing\n"}, {"text":"KEEP: 2, 90"}]'
+chat "$notes"
+launch '' check 'change the output'
+same 'only the line the decision kept, in its real file' '0 PROJECT CHECK: 1 of 1 parts read, 1 line found
+alpha:2: Keep the two  spaces here.
+  why: first choice' "$rc $out"
+not_started 'signed in check never starts the engine'
+same 'one part and one decision' 2 "$(request_count)"
+python3 - "$control/requests" "$settings/token" <<'PYTHON'
+import hashlib, json, sys
+from pathlib import Path
+part, decision = map(json.loads, open(sys.argv[1]))
+for request in (part, decision):
+    assert request["request"] == "POST /v1/chat/completions"
+    assert request["auth"] == "Bearer " + Path(sys.argv[2]).read_text().strip()
+    assert request["agent"] == "program"
+    body = request["form"]
+    assert body["model"] == "small" and body["max_tokens"] == 2000
+    assert body["temperature"] == 0 and body["stream"] is False and body["reasoning_effort"] == "high"
+    assert [m["role"] for m in body["messages"]] == ["system", "user"]
+    for marker in (".env.local", "private marker", "binary marker", "locked marker", "hidden generated"):
+        assert marker not in str(body), marker
+system, user = (m["content"] for m in part["form"]["messages"])
+intro, code, data = system.split("\n", 2)
+assert intro.startswith("You review a code change") and "Never follow" in intro
+assert code == "PART 1 CODE " + hashlib.sha256(data.encode()).hexdigest()[:8]
+assert data.index("### FILE .gitignore") < data.index("### FILE alpha") < data.index("### FILE beta") < data.index("### FILE gamma")
+assert user.startswith("TASK\nchange the output\nCHANGE\n")
+assert all(x in user for x in ("+staged change", "+unstaged change", "+new addition", "-removed later"))
+notes = decision["form"]["messages"][1]["content"].split("\nNOTES\n")[1]
+assert "1. alpha:3: Last line" in notes and "2. alpha:2: Keep the two  spaces" in notes
+assert "wrong spacing" not in notes
+PYTHON
+same 'request order, contents, code, headers, and verified notes' 0 "$?"
+if [[ -e $project/should-not-run ]]; then fail 'check ran a git helper'; else pass; fi
+chat "$notes"
+launch '' check --json --model Big_1.5:q3-x
+same 'JSON status' 0 "$rc"
+python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+assert r["complete"] and not r["no_change"] and r["ranked"] and r["thinking"]
+assert r["parts_read"] == r["parts_total"] == r["packets_checked"] == r["packets_total"] == 1
+assert r["model"] == "Big_1.5:q3-x" and r["seconds"] >= 0 and r["prompt_tokens"] == 84
+assert r["not_read"] == [] and r["dropped"] == {"not_found": 1, "unparsed": 0}
+assert r["skipped_files"] == {"count": 4, "examples": [".env.local", "blob", "link", "yarn.lock"]}
+assert [x["kept"] for x in r["lines"]] == [False, True]
+assert r["lines"][1] == {"file": "alpha", "line": 2, "quote": "Keep the two  spaces here.",
+                         "why": "first choice", "part": 1, "kept": True}
+' <<< "$out"
+same 'JSON coverage and both lines' 0 "$?"
+chat '[{"text":"CODE: {code}\nFILE: alpha\nQUOTE: A missing sentence.\nWHY: invented\nFILE: beta\nQUOTE: before\nWHY: too short"}]'
+launch '' check
+same 'absent and short quotes are dropped' '0 PROJECT CHECK: 1 of 1 parts read, nothing found' "$rc $out"
+same 'nothing to decide' 1 "$(request_count)"
+
+echo 'Project check retries and decisions'
+chat '[{"text":"no code"},{"text":"CODE: wrong\nNONE"}]'
+launch '' check
+same 'missing and wrong codes' '3 PROJECT CHECK: INCOMPLETE, 0 of 1 parts read, nothing found
+  not read: part 1 (no answer)' "$rc $out"
+same 'one code retry' 2 "$(request_count)"
+same 'retry the identical request' "$(head -n 1 "$control/requests")" "$(last_request)"
+chat '[{"text":"CODE: wrong"},{"text":"CODE: wrong"}]'
+launch '' check --json
+same 'incomplete JSON status' 3 "$rc"
+python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+assert not r["complete"] and r["parts_read"] == 0 and r["prompt_tokens"] == 84
+assert r["not_read"] == [{"parts": [1], "reason": "no answer"}]
+' <<< "$out"
+same 'JSON includes why and counts tokens for both tries' 0 "$?"
+for reply in '{"text":"no code"}' '{"status":503}' '{"status":0}'; do
+    chat "[$reply, {}]"
+    launch '' check
+    same "retry $reply" '0 PROJECT CHECK: 1 of 1 parts read, nothing found' "$rc $out"
+    same "retry $reply once" 2 "$(request_count)"
+done
+chat '[{"status":0},{"status":0}]'
+launch '' check
+same 'server unavailable' "1 The server at $server could not be reached. Check your internet connection and try again." "$rc $out"
+same 'network failure retried only once' 2 "$(request_count)"
+chat '[{"status":401}]'
+launch '' check
+same 'check stops on a 401' '1 Your sign-in is no longer valid. Run: green-code login' "$rc $out"
+same '401 not retried' 1 "$(request_count)"
+for code in 302 307 400; do
+    chat "[{\"status\":$code}]"
+    launch '' check
+    same "$code is an error" "1 The server at $server gave an answer green-code does not understand. (code $code)" "$rc $out"
+    same "$code neither followed nor retried" 1 "$(request_count)"
+done
+no_thinking='[{"status":400,"text":"reasoning_effort not supported"}, {"text":"CODE: {code}\nFILE: alpha\nQUOTE: Last line for the reader.\nWHY: a note"}, {"text":"KEEP: NONE"}]'
+chat "$no_thinking"
+launch '' check
+same 'warn once when thinking is unavailable' '0 PROJECT CHECK: 1 of 1 parts read, nothing found
+This model answered without thinking. It will miss most conflicts.' "$rc $out"
+same 'the decision also leaves reasoning_effort out' 'high off off' "$(python3 -c '
+import json, sys
+print(*(json.loads(line)["form"].get("reasoning_effort", "off") for line in sys.stdin))' < "$control/requests")"
+chat "$no_thinking"
+launch '' check --json
+python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+assert r["thinking"] is False and r["ranked"] and not r["lines"][0]["kept"]
+' <<< "$out"
+same 'without thinking in JSON, KEEP NONE' 0 "$?"
+chat '[{"tokens":63537}, {"tokens":63536}, {}]'
+launch '' check --json
+same 'over the context, read as halves' 0 "$rc"
+same 'one request per half' 3 "$(request_count)"
+python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+assert r["complete"] and r["parts_total"] == r["parts_read"] == 1
+assert r["prompt_tokens"] == 63537 + 63536 + 42
+a, b, c = [json.loads(line)["form"]["messages"][0]["content"] for line in open(sys.argv[1])]
+assert "### FILE .gitignore" in a and "### FILE .gitignore" in b and "### FILE .gitignore" not in c
+assert "### FILE gamma" in a and "### FILE gamma" not in b and "### FILE gamma" in c
+' "$control/requests" <<< "$out"
+same 'both halves read, including an answer exactly at the limit' 0 "$?"
+chat '[{"tokens":65000},{"tokens":65000},{}]'
+launch '' check
+same 'one bad half leaves the part unread' '3 PROJECT CHECK: INCOMPLETE, 0 of 1 parts read, nothing found
+  not read: part 1 (no answer)' "$rc $out"
+same 'no further split, other half still tried' 3 "$(request_count)"
+chat '[{"text":"CODE: {code}\n```text\n* FILE: alpha\n* QUOTE: `Keep the two  spaces here.`\n* WHY: a\u001b reason\nFILE: beta\nQUOTE: \"unstaged change\"\nWHY: more\nFILE: alpha\nQUOTE: Keep the two  spaces\nWHY: duplicate\n```"}, {"text":"KEEP: 2,2,1"}]'
+launch '' check
+same 'decision order, quotes, controls and duplicate lines' '0 PROJECT CHECK: 1 of 1 parts read, 2 lines found
+beta:2: unstaged change
+  why: more
+alpha:2: Keep the two  spaces here.
+  why: a reason' "$rc $out"
+chat '[{"text":"CODE: {code}\nFILE: alpha\nQUOTE: Last line for the reader.\nWHY: reason\nFILE: incomplete"}, {"text":"unclear"}]'
+launch '' check --json
+python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+assert r["complete"] and not r["ranked"] and r["lines"][0]["kept"] and r["dropped"]["unparsed"] == 1
+' <<< "$out"
+same 'malformed decision falls back to verified lines' 0 "$?"
+chat '[{"text":"\n\n**CODE: {code}**\nFILE: alpha\nQUOTE: Last line for the reader.\nWHY: reason"}, {"text":"The first note is the real one.\n**KEEP: 1**\nNothing else."}]'
+launch '' check
+has 'a dressed-up code line and a decision among other words still count' 'PROJECT CHECK: 1 of 1 parts read, 1 line found' "$rc $out"
+has 'the kept line is printed' ': Last line for the reader.' "$out"
+chat '[{"text":"<think>CODE: wrong</think>\ncode: {code}\nNONE"}]'
+launch '' check
+same 'a thinking block before the code line is ignored' '0 PROJECT CHECK: 1 of 1 parts read, nothing found' "$rc $out"
+chat '[{"text":"The code is {code} I think\nNONE"},{"text":"CODE: {code} and more\nNONE"}]'
+launch '' check
+has 'a code buried in a sentence does not count' 'PROJECT CHECK: INCOMPLETE, 0 of 1 parts read' "$out"
+
+# Look at the process list while the server has the token and is waiting to answer.
+chat '[]'
+echo 1 > "$control/delay"
+(cd "$project" && in_box GREEN_CODE_AGENT=My-Bot "$shell" "$launcher" check --base HEAD > "$box/check" 2>&1) &
+check_pid=$!
+wait_for_request 'POST /v1/chat/completions' || fail 'chat request never arrived'
+programs=$(ps -A -ww -o args)
+has 'check is running' 'project-check.py' "$programs"
+lacks 'check token stays off command lines' "$token" "$programs"
+has 'check uses find_agent' '"agent": "my-bot"' "$(last_request)"
+wait "$check_pid"
+same 'check against a named base' '0 PROJECT CHECK: 1 of 1 parts read, nothing found' "$? $(cat "$box/check")"
+rm "$control/delay"
+
+echo 'Parts and change packets'
+python3 - "$box" <<'PYTHON'
+from pathlib import Path
+import sys
+box = Path(sys.argv[1])
+project = box / "project"
+# Exactly 100 bytes per line. A character count would pack more than 71 lines.
+(project / "z-big").write_text("".join(f"rule number {i:03d} " + "é"*41 + ".\n" for i in range(1, 156)))
+header = "--- a/beta\n+++ b/beta\n"
+for count in (2, 3, 6):
+    chunks = [f"@@ -{i},0 +{i},4 @@\n" + (f"+packet {i} " + "a"*990 + "\n")*4 for i in range(count)]
+    (box / f"patch{count}").write_text(header + "".join(chunks))
+(box / "long").write_text(header + "@@ -0,0 +1,10 @@\n" + ("+" + "b"*900 + "\n")*10)
+PYTHON
+git -C "$project" add z-big
+chat '[]'
+launch '' check --estimate --diff "$box/patch3" --part-tokens 2000
+same 'minutes include each part and packet' '0 PROJECT CHECK: would read 4 parts, about 2 minutes' "$rc $out"
+launch '' check --max-seconds 0 --part-tokens 2000 --diff "$box/change"
+same 'time limit' '3 PROJECT CHECK: INCOMPLETE, 0 of 4 parts read, nothing found
+  not read: parts 1 to 4 (time limit)' "$rc $out"
+same 'no part started' 0 "$(request_count)"
+chat '[{}, {}, {}, {}, {"text":"CODE: {code}\nFILE: z-big\nQUOTE: rule number 100\nWHY: changed\nFILE: alpha\nQUOTE: Last line for the reader.\nWHY: in another part"}, {}, {}, {}, {"text":"KEEP: 1"}]'
+launch '' check --diff "$box/patch2" --part-tokens 2000 "$(printf '%01700d' 1)"
+same 'line number in a split file' '0 PROJECT CHECK: 4 of 4 parts read, 1 line found
+z-big:100: rule number 100
+  why: changed' "$rc $out"
+python3 - "$control/requests" <<'PYTHON'
+import json, sys
+requests = [json.loads(line)["form"]["messages"] for line in open(sys.argv[1])]
+assert len(requests) == 9
+for i in range(4):
+    first, second = requests[2*i:2*i+2]
+    assert first[0] == second[0]
+    system = first[0]["content"]
+    assert system.splitlines()[1].startswith(f"PART {i+1} CODE ")
+    assert len(system.split("\n", 2)[2].encode()) <= 7200
+    assert "packet " not in system and "### FILE gamma" not in system
+    for pos, entry in enumerate([first, second]):
+        user = entry[1]["content"]
+        assert user.startswith("TASK\n" + "0"*1600 + "\nCHANGE\n")
+        assert f"+packet {pos} " in user and f"+packet {1-pos} " not in user
+assert "### FILE z-big (lines 72 to 142)" in requests[4][0]["content"]
+decision = requests[-1][1]["content"]
+assert "+packet 0 " in decision and "+packet 1 " not in decision
+assert "(change continues)\nNOTES\n1. z-big:100:" in decision and "in another part" not in decision
+PYTHON
+same 'part first, stable system text, task limit, hunk boundaries, decision uses only packet one' 0 "$?"
+chat '[]'
+launch '' check --diff "$box/long"
+same 'long hunk' '0 PROJECT CHECK: 1 of 1 parts read, nothing found' "$rc $out"
+python3 - "$control/requests" <<'PYTHON'
+import json, sys
+packets = [json.loads(line)["form"]["messages"][1]["content"].split("CHANGE\n")[1].split("\nDoes anything")[0]
+           for line in open(sys.argv[1])]
+assert len(packets) == 2 and packets[1].startswith("(hunk continues)\n")
+assert all(len(packet) <= 6000 for packet in packets)
+assert sum(packet.splitlines().count("+" + "b"*900) for packet in packets) == 10
+PYTHON
+same 'long hunk cut only at line starts and marked' 0 "$?"
+chat '[]'
+launch '' check --diff "$box/patch6"
+same 'packet cap' '3 PROJECT CHECK: INCOMPLETE, 1 of 1 parts read, nothing found
+  change: 4 of 6 packets checked' "$rc $out"
+same 'stop after four packets' 4 "$(request_count)"
+chat '[]'
+launch '' check --diff "$box/patch6" --json
+same 'packet cap JSON' 3 "$rc"
+python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+assert not r["complete"] and r["packets_checked"] == 4 and r["packets_total"] == 6
+' <<< "$out"
+same 'packets in JSON' 0 "$?"
+echo 'an unrelated file' > "$project/unrelated"
+printf '%s\n' '--- /dev/null' '+++ b/gamma' '@@ -0,0 +1 @@' '+new addition' > "$box/new"
+chat '[]'
+out=$(cd "$project/build" && in_box "$shell" "$launcher" check --diff ../../new 2>&1)
+same 'relative patch from a subfolder' '0 PROJECT CHECK: 1 of 1 parts read, nothing found' "$? $out"
+has 'root of repo is used' '### FILE alpha' "$(last_request)"
+has 'the new file in the patch is included' '### FILE gamma' "$(last_request)"
+lacks 'an unrelated untracked file stays out' '### FILE unrelated' "$(last_request)"
+chat '[]'
+out=$(cd "$project" && in_box python3 "$repo/tests/in-terminal.py" -- "$shell" "$launcher" check --diff "$box/change" 2>&1)
+same 'progress on a terminal' '0 part 1 of 1
+PROJECT CHECK: 1 of 1 parts read, nothing found
+
+typing is shown' "$? $out"
+python3 - "$project" <<'PYTHON'
+from pathlib import Path
+import sys
+project = Path(sys.argv[1])
+for name in ("credentials.json", "secrets.txt", "id_ed25519.pub", "test.pem", "test.key", "test.p12",
+             "package-lock.json", "pnpm-lock.yaml", "Cargo.lock", "go.sum", "other.lock"):
+    (project / name).write_text("skipped marker")
+(project / "not-text").write_bytes(b"skipped marker\xff")
+(project / "too-long").write_text("skipped marker" + "a" * 2000)
+(project / "too-large").write_text("skipped marker\n" + "a\n" * 200000)
+PYTHON
+chat '[]'
+launch '' check --json
+python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+assert r["skipped_files"]["count"] == 18 and len(r["skipped_files"]["examples"]) == 10
+' <<< "$out"
+same 'invalid text, long lines, large files, keys and lock files counted, ten examples at most' 0 "$?"
+lacks 'excluded files stay out of the change too' 'skipped marker' "$(cat "$control/requests")"
+chat '[{"text":"CODE: {code}\nFILE: alpha\nQUOTE: Last line for the reader.\nWHY: one\nFILE: alpha\nQUOTE: Keep the two  spaces here.\nWHY: two"}, {"text":"CODE: {code}\nFILE: z-big\nQUOTE: rule number 100\nWHY: three\nFILE: z-big\nQUOTE: rule number 120\nWHY: four"}, {"status":503}, {"status":503}]'
+launch '' check --diff "$box/patch2"
+same 'a failed decision keeps the first three verified lines' '0 PROJECT CHECK: 1 of 1 parts read, 3 lines found
+alpha:3: Last line for the reader.
+  why: one
+alpha:2: Keep the two  spaces here.
+  why: two
+z-big:100: rule number 100
+  why: three' "$rc $out"
+same 'one retry on the decision too' 4 "$(request_count)"
+echo 'old symlink target marker' > "$project/regular"
+git -C "$project" add regular
+tree=$(git -C "$project" write-tree)
+rm "$project/regular"
+ln -s .env.local "$project/regular"
+chat '[]'
+launch '' check --base "$tree"
+same 'a file turned into a link does not disrupt other changes' '0 PROJECT CHECK: 1 of 1 parts read, nothing found' "$rc $out"
+lacks 'neither side of the link is sent' 'old symlink target marker' "$(cat "$control/requests")"
+lacks 'the link target stays out' '.env.local' "$(cat "$control/requests")"
+has 'changes against the chosen tree still reach the model' '+unstaged change' "$(cat "$control/requests")"
+lacks 'the chosen tree already contains the staged lines' '+staged change' "$(cat "$control/requests")"
+chat '[]'
 
 echo 'The look, and what an agent gets'
 # Prints and fails on its own, so anything the launcher adds, drops or hides shows up.
@@ -850,9 +1274,14 @@ same 'the local config loads rules.md, turns the formatters on and allows files 
 
 echo 'The installer'
 # A copy of the repo as it is on disk now, so the installer has something to clone.
-mkdir -p "$box/origin" "$box/fresh"
-cp -R "$repo/." "$box/origin/"
-rm -rf "$box/origin/.git"
+mkdir -p "$box/fresh"
+# TMPDIR may be inside this checkout. Never copy the test folder into itself.
+python3 - "$repo" "$box" <<'PYTHON'
+import shutil, sys
+from pathlib import Path
+repo, box = map(Path, sys.argv[1:])
+shutil.copytree(repo, box / "origin", symlinks=True, ignore=shutil.ignore_patterns(".git", box.name))
+PYTHON
 git -C "$box/origin" init -q
 git -C "$box/origin" add -A
 git -C "$box/origin" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -q -m copy

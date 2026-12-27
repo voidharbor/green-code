@@ -74,6 +74,7 @@ It runs with `--auto` here too: the model edits files and runs commands on your 
 | File | What it does |
 |---|---|
 | `green-code` | The launcher. Signs in and out, picks the right config files and starts the program. |
+| `project-check.py` | `green-code check`. Checks a change against the project. Needs Python 3 and uses only its standard library. |
 | `opencode.json` | The Ollama provider and the list of models, for the machine that runs Ollama. When you are signed in, the launcher writes another one to `~/.config/green-code` from the server's list of models. |
 | `server-url` | The address `green-code login` uses when none is given. `https://not-set.invalid` means not set. |
 | `tui.json` | The `phosphor` theme and the list of screen plugins. |
@@ -134,6 +135,7 @@ If Ollama runs on another machine, change `baseURL` in `opencode.json` to that m
 green-code                       start in the current folder
 green-code ~/some/project        start in that folder
 green-code run "fix the test"    send one prompt, no full screen app
+green-code check "fix the test"  check the change against the project
 green-code models                any other command goes straight to the engine underneath
 green-code import                bring in your Claude Code skills, commands and MCP servers
 green-code settings              show the settings; auto-approve is the only one
@@ -141,6 +143,23 @@ green-code help                  list the commands
 ```
 
 If you are signed in to a server, it uses the server. If not, it uses Ollama on this machine. To go back to Ollama on this machine, run `green-code logout`.
+
+## Check a change
+
+```
+green-code check --estimate
+green-code check "keep the old command working"
+green-code check --json --base main
+green-code check --diff change.patch
+```
+
+The task in quotes is optional. By default it checks staged and unstaged changes against HEAD, plus new files that git does not ignore. Use `--base REV` for another revision or `--diff FILE` for a patch without applying it. Outside git it reads the current folder and treats the files as new.
+
+The check sends each part of the project and the change to your model. **When signed in, this sends file contents to the server**, including files you did not change. It skips binary files, large files, long lines, links, lock files and names such as `.env` and `*.key`. A secret inside an ordinary file can still be sent. It never starts the engine, runs project code or edits files.
+
+It checks each quote against the files and prints up to three lines with reasons. `--json` includes every verified line, which ones were kept, skipped files and coverage. A check can miss things. It checks at most four packets of 6,000 characters each.
+
+`--estimate` gives the part count and rough time without contacting the model. Use `--max-seconds N` to stop starting new parts after N seconds, `--model NAME` to choose a model and `--part-tokens N` to change the part size (2,000 to 60,000). Exit codes are 0 for complete, 3 for incomplete, 2 for wrong usage and 1 if the check could not run.
 
 ## Rules the model follows
 

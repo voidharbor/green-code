@@ -39,6 +39,7 @@ green-code: a coding helper that runs in your terminal.
   green-code                      start in the current folder
   green-code FOLDER               start in that folder
   green-code run "fix the test"   send one request, no full screen
+  green-code check ["TASK"]       check a change against the project
 
   green-code login [SERVER-URL]   sign in to a model server
   green-code logout               sign out on this computer
@@ -58,6 +59,7 @@ For a program or another agent that drives green-code:
   green-code run "TASK"                  one task in the current folder, then exit
   green-code run --format json "TASK"    the same, as JSON events
   green-code run -c "MORE"               go on in the last session
+  green-code check --json ["TASK"]       check the change and report coverage as JSON
 
 A program's standard input is not read, so an input that stays open cannot
 make a run wait. To add piped text to the task, put --stdin among the words:
@@ -663,6 +665,12 @@ main() {
         import)
             shift
             import_claude "$@"
+            ;;
+        check)
+            shift
+            command -v python3 > /dev/null 2>&1 || die 'green-code check needs python3. Install it and try again.'
+            find_agent
+            exec python3 -I -B "$app_dir/project-check.py" "$settings" "$app_dir" "$@"
             ;;
         settings)
             shift
