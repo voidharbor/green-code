@@ -462,8 +462,11 @@ launch() {
         # This goes on top of the config. With no screen to ask on, an ask is a no.
         export OPENCODE_PERMISSION='{"edit": "ask", "bash": "ask", "webfetch": "ask", "external_directory": "ask"}'
     fi
-    # OpenCode's own installer puts it here and does not always add that to PATH.
-    command -v opencode > /dev/null 2>&1 || PATH=$HOME/.opencode/bin:$PATH
+    # OpenCode's own installer puts it in the first folder and does not always add that
+    # to PATH. A command sent over ssh gets a short PATH without the second one.
+    command -v opencode > /dev/null 2>&1 || PATH=$HOME/.opencode/bin:$HOME/.local/bin:$PATH
+    command -v opencode > /dev/null 2>&1 || die 'OpenCode was not found. green-code needs it.' \
+        'Install it, or add the folder it is in to PATH.'
     # The configs name the browser tools through this, so they work from any folder.
     export GREEN_CODE_HOME="$app_dir"
     # What "green-code import" wrote: this person's own skills, commands and MCP servers.

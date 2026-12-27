@@ -242,6 +242,23 @@ rm -f "$record"
 (cd "$box/project" && env -i HOME="$box/home" PATH="$box/plain" TMPDIR="$box/tmp" \
     GREEN_CODE_LOCAL_URL="$local_url" OPENCODE_RECORD="$record" "$shell" "$launcher" > /dev/null 2>&1)
 has 'OpenCode in its own folder is found' 'args: [--auto]' "$(recorded)"
+plain_start() {
+    rm -f "$record"
+    out=$(cd "$box/project" && env -i HOME="$box/home" PATH="$box/plain" TMPDIR="$box/tmp" \
+        GREEN_CODE_LOCAL_URL="$local_url" OPENCODE_RECORD="$record" "$shell" "$launcher" 2>&1)
+    rc=$?
+}
+# Where a command sent over ssh does not look.
+mkdir -p "$box/home/.local/bin"
+mv "$box/home/.opencode/bin/opencode" "$box/home/.local/bin/opencode"
+plain_start
+has 'OpenCode in ~/.local/bin is found' 'args: [--auto]' "$(recorded)"
+mv "$box/home/.local/bin/opencode" "$box/opencode-aside"
+plain_start
+same 'no OpenCode anywhere: status' 1 "$rc"
+has 'no OpenCode anywhere: says so' 'OpenCode was not found.' "$out"
+mv "$box/opencode-aside" "$box/home/.opencode/bin/opencode"
+rmdir "$box/home/.local/bin" "$box/home/.local"
 rm -r "$box/home/.opencode"
 launch '' session list
 same 'another command' "args: [session] [list]
