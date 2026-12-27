@@ -1170,6 +1170,9 @@ kit_part() {
     python3 -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))[sys.argv[2]], sort_keys=True))' \
         "$settings/kit/opencode.json" "$1" 2>&1
 }
+kit_keys() {
+    python3 -c 'import json, sys; print(" ".join(sorted(json.load(open(sys.argv[1])))))' "$settings/kit/opencode.json" 2>&1
+}
 
 launch '' import --dry-run
 same 'dry run: status' 0 "$rc"
@@ -1203,16 +1206,44 @@ has 'report: skip file, server' 'MCP server hidden: in your skip file' "$out"
 has 'report: browser' 'MCP server chrome-devtools: /chrome already is the browser' "$out"
 has 'report: broken server' 'MCP server broken: has neither a command nor an address' "$out"
 has 'report: hooks' 'tools: hooks' "$out"
+has 'report: no Claude memory' 'Claude memory: none found for your home folder' "$out"
+# shellcheck disable=SC2016
+same 'no Claude memory: nothing is added for it' '$schema mcp permission skills' "$(kit_keys)"
 same 'the Claude folder is untouched' "$before" "$(claude_files)"
 launch ''
 has 'the kit is passed on' "kit: $settings/kit" "$(recorded)"
 
 printf '+browser-only\n+pricing\n' > "$settings/import-skip"
 rm "$claude/commands/bare.md"
+# Claude names the folder of a project after its path, every other character a dash.
+slug=$(printf '%s' "$box/home" | tr -c 'A-Za-z0-9' '-')
+memory=$claude/projects/$slug/memory
+mkdir -p "$memory" "$claude/projects/-some-other-project/memory"
+printf '# Index\n\n- [One](one.md): first things\n' > "$memory/MEMORY.md"
+echo 'The note.' > "$memory/one.md"
+echo 'Another project.' > "$claude/projects/-some-other-project/memory/MEMORY.md"
+before=$(claude_files)
 launch '' import
-same 'a + line brings it in anyway' '{"skill": {"old": "deny"}}' "$(kit_part permission)"
+same 'a + line brings it in anyway, and the notes folder is closed to the edit tools' \
+    "{\"edit\": {\"*/.claude/projects/$slug/memory/*\": \"deny\"}, \"skill\": {\"old\": \"deny\"}}" "$(kit_part permission)"
+same 'memory: the header, then a place the launcher can fill' \
+    "[\"$settings/kit/memory.md\", \"{env:GREEN_CODE_MEMORY}\"]" "$(kit_part instructions)"
+same 'memory: where the index is' "$memory/MEMORY.md" "$(cat "$settings/kit/memory-index")"
+same 'memory: header mode' '-rw-------' "$(mode "$settings/kit/memory.md")"
+has 'memory: the header names the folder' "$memory" "$(cat "$settings/kit/memory.md")"
+lacks 'memory: the notes are not copied' 'first things' "$(cat "$settings/kit/memory.md")"
+has 'report: memory' 'Claude memory: 3 lines in the index, 1 note file' "$out"
+lacks 'report: memory, one note' '1 note files' "$out"
+same 'memory: the Claude folder is untouched' "$before" "$(claude_files)"
 same 'the kit is rebuilt, not added to' 'extra.md pricing.md short.md ' "$(cd "$settings/kit/commands" && printf '%s ' *)"
 same 'no spare folders left' 'kit ' "$(cd "$settings" && printf '%s ' kit*)"
+
+printf 'memory\n' > "$settings/import-skip"
+launch '' import
+has 'report: memory in the skip file' 'Claude memory: in your skip file' "$out"
+lacks 'memory in the skip file: nothing in the config' 'instructions' "$(kit_keys)"
+lacks 'memory in the skip file: the edit tools are left alone' 'edit' "$(kit_part permission)"
+if [[ -e $settings/kit/memory.md || -e $settings/kit/memory-index ]]; then fail 'memory in the skip file: no files'; else pass; fi
 
 launch '' import --remove
 same 'remove: status' 0 "$rc"

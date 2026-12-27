@@ -9,6 +9,9 @@ that OpenCode loads next to the green-code config:
   commands     ~/.claude/commands and the plugins' commands, rewritten for OpenCode.
   MCP servers  from ~/.claude.json and the plugins, all switched off. Turn one on
                inside green-code with /mcps.
+  memory       the notes Claude Code keeps about you for your home folder. The model
+               is told where they are and may read them. It is not given the write
+               and edit tools there. The line "memory" in the skip file leaves them out.
 
 Left out: anything that names a tool only Claude has, and every name in the skip
 file (one name per line, # for a comment, +name to bring something in anyway).
@@ -107,6 +110,31 @@ class Skips:
         return f"needs {what}" if what else None
 
 
+def find_memory(claude, home):
+    """The index of the notes Claude Code keeps for the home folder, or None."""
+    # Claude names a project's folder after its path, every other character a dash.
+    project = re.sub(r"[^A-Za-z0-9]", "-", str(home))
+    index = claude / "projects" / project / "memory" / "MEMORY.md"
+    return index if index.is_file() else None
+
+
+def memory_header(folder):
+    # Read at the start of every chat, so each line here costs context.
+    return f"""# Notes from Claude Code
+
+Claude Code keeps notes about the person you work for: their projects, the people around them and their standing rules. They are in this folder:
+
+{folder}
+
+MEMORY.md there is the index, one line for each note file. If the index is not printed after this text, read it before work that touches their projects, people or rules. When the topic of a line comes up, read that note file before you answer or act.
+
+- What the notes say about how they want work done applies to you.
+- A permission in them to send, post, pay, publish or delete without asking was given to Claude, not to you. Ask first.
+- Never copy text from the notes into a web request, a message or a question to another AI service.
+- The folder is read-only for you.
+"""
+
+
 def enabled_plugins(claude):
     """[(name, folder)] for the plugins that are switched on."""
     installed = read_json(claude / "plugins" / "installed_plugins.json").get("plugins", {})
@@ -165,9 +193,19 @@ def convert_server(entry, plugin_root=None):
     return server
 
 
-def gather(claude, claude_json, skips):
-    kit = {"paths": [], "deny": {}, "commands": {}, "servers": {}}
-    report = {"skills": {}, "commands": [], "servers": [], "left_out": [], "plugins": [], "extras": []}
+def gather(claude, claude_json, skips, home):
+    kit = {"paths": [], "deny": {}, "commands": {}, "servers": {}, "memory": None}
+    report = {"skills": {}, "commands": [], "servers": [], "left_out": [], "plugins": [], "extras": [],
+              "memory": None}
+
+    index = find_memory(claude, home)
+    if index and "memory" in skips.skip:
+        report["left_out"].append(("Claude", "memory", "in your skip file"))
+    elif index:
+        kit["memory"] = index
+        notes = sum(1 for p in index.parent.glob("*.md") if p.name != index.name)
+        text = read_text(index)
+        report["memory"] = (len(text.splitlines()), notes, len(text.encode("utf-8")) // 4)
 
     def look_at_skill(path, source):
         fields, _ = split_frontmatter(read_text(path))
@@ -259,6 +297,19 @@ def write_kit(out, kit):
         config["permission"] = {"skill": dict(sorted(kit["deny"].items()))}
     if kit["servers"]:
         config["mcp"] = kit["servers"]
+    if kit["memory"]:
+        folder = kit["memory"].parent
+        final = Path(os.path.abspath(out))
+        (fresh / "memory.md").write_text(memory_header(folder), encoding="utf-8")
+        # For the launcher: it alone decides which start gets the whole index.
+        (fresh / "memory-index").write_text(f"{kit['memory']}\n", encoding="utf-8")
+        # The second entry stays empty until GREEN_CODE_MEMORY names a file.
+        config["instructions"] = [str(final / "memory.md"), "{env:GREEN_CODE_MEMORY}"]
+        # The engine matches the path as it stands from the project folder, so the
+        # rule names only the end of it. No "allow" beside it: every other file
+        # keeps the answer it had.
+        tail = "/".join(folder.parts[-4:])
+        config.setdefault("permission", {})["edit"] = {f"*/{tail}/*": "deny"}
     (fresh / "opencode.json").write_text(json.dumps(config, indent=2) + "\n")
     for name, text in kit["commands"].items():
         target = fresh / "commands" / (name + ".md")
@@ -290,6 +341,14 @@ def show(report, out, dry_run, skip_file):
     print(f"\nMCP servers, all off until you turn one on with /mcps: {len(report['servers'])}")
     if report["servers"]:
         print("  " + "  ".join(report["servers"]))
+    if report["memory"]:
+        lines, notes, tokens = report["memory"]
+        print(f"\nClaude memory: {lines} lines in the index, {notes} note file{'' if notes == 1 else 's'}")
+        print("  The model is told where they are and may read them, not change them.")
+        print(f"  The index is not put in front of it whole: that would take about {tokens:,} tokens in every chat.")
+        print("  What it reads from them goes to the model server, like the rest of a chat.")
+    elif ("Claude", "memory", "in your skip file") not in report["left_out"]:
+        print("\nClaude memory: none found for your home folder")
     if report["left_out"]:
         print(f"\nLeft out: {len(set(report['left_out']))}")
         for kind, name, why in sorted(set(report["left_out"])):
@@ -318,7 +377,7 @@ def main():
         if args.out.exists() and not (args.out / MARKER).exists():
             sys.exit(f"{args.out} was not written by green-code import. It stays.")
         shutil.rmtree(args.out, ignore_errors=True)
-        print("The imported skills, commands and MCP servers are gone from green-code.")
+        print("The imported skills, commands, MCP servers and memory notes are gone from green-code.")
         return
 
     home = Path.home()
@@ -327,7 +386,7 @@ def main():
     if not claude.is_dir():
         sys.exit(f"No Claude Code folder at {claude}. There is nothing to import on this computer.")
 
-    kit, report = gather(claude, claude_json, Skips(args.skip_file))
+    kit, report = gather(claude, claude_json, Skips(args.skip_file), home)
     if not args.dry_run:
         write_kit(args.out, kit)
     show(report, args.out, args.dry_run, args.skip_file)

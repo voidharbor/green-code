@@ -257,7 +257,7 @@ Three settings, as environment variables: `GREEN_CODE_CHROME` is the path of ano
 
 ## Bring in your Claude Code setup
 
-If Claude Code is set up on the same computer, one command gives green-code the same skills, slash commands and MCP servers:
+If Claude Code is set up on the same computer, one command gives green-code the same skills, slash commands and MCP servers, and tells it where your Claude memory notes are:
 
 ```
 green-code import
@@ -270,6 +270,7 @@ It reads `~/.claude` and `~/.claude.json` and writes `~/.config/green-code/kit`.
 | Skills | green-code already reads `~/.claude/skills` by itself. The import adds the skills of every plugin that is switched on. |
 | Slash commands | Your own from `~/.claude/commands` and the plugins' commands, with the Claude-only settings taken off. |
 | MCP servers | From `~/.claude.json` and the plugins. All of them come over switched off. Turn one on inside green-code with `/mcps`. |
+| Memory | The notes Claude Code keeps about you for your home folder, under `~/.claude/projects`. Nothing is copied. The model is told where the notes are and reads them when a topic needs them. |
 
 Some things stay out:
 
@@ -279,6 +280,14 @@ Some things stay out:
 - Every name you put in `~/.config/green-code/import-skip`, one per line. `#` starts a comment. A line `+name` brings something in that the import would leave out.
 
 Each skill adds a line to what the model reads at the start of every chat. The report says how many tokens the whole list takes. If that is too much for your model, put names in the skip file.
+
+About the memory notes:
+
+- They are private, and they stay where they are. What the model reads from them is sent to the model server you are signed in to, like everything else in a chat. If you do not want that, put the line `memory` in the skip file.
+- The start of a chat gets a short text that says where the notes are, about 200 tokens. The index of the notes is not loaded whole. The report says how many tokens that would take.
+- The model can read the notes but its write and edit tools are refused in that folder. A shell command it runs could still change a file there.
+- The text tells the model that a permission in the notes to send, post, pay, publish or delete without asking was given to Claude and not to it.
+- Only the notes of your home folder come over. Claude Code keeps separate notes for other project folders, and those stay out.
 
 `green-code import --dry-run` shows what would come in and writes nothing. `green-code import --remove` takes it all out again.
 
