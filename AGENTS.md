@@ -24,6 +24,7 @@ TEST_BASH=/path/to/bash-3.2 bash tests/run.sh
 - Secrets never go on a command line. The launcher hands them to curl through files in a private work folder.
 - Sentences the launcher prints are pinned by `tests/run.sh` and read by programs as well as people. Change the test in the same commit.
 - Other agents start `green-code run` and read what it prints. Nothing decorative goes to its output, and nothing may slow its start.
+- `green-code run` must never wait on an input nobody writes to. Started by a program it reads standard input only from a file or with `--stdin`. The engine alone would wait forever on an input that stays open.
 - `rules.md` is read by the model in every chat. Keep it short: each line costs context on a small model.
 - The repo is public. No server addresses, names of people, personal paths or business details in any file or commit message.
 - Commits: one line that says what changed. Stage files by name.

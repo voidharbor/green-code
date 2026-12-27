@@ -59,9 +59,11 @@ For a program or another agent that drives green-code:
   green-code run --format json "TASK"    the same, as JSON events
   green-code run -c "MORE"               go on in the last session
 
-Add < /dev/null unless you pipe text in: an input that stays open and sends
-nothing makes it wait. Set GREEN_CODE_AGENT=your-name to tell the model server
-who is asking. Claude Code, Codex and Gemini are recognised without it.
+A program's standard input is not read, so an input that stays open cannot
+make a run wait. To add piped text to the task, put --stdin among the words:
+  some-command | green-code run --stdin "explain this"
+Set GREEN_CODE_AGENT=your-name to tell the model server who is asking. Claude
+Code, Codex and Gemini are recognised without it.
 
 The model follows rules.md in the green-code folder. After a task that changed
 files, its last message ends with a note that starts with the line HAND-OFF and
@@ -489,7 +491,24 @@ launch() {
     fi
     if [[ ${1:-} == run ]]; then
         shift
-        exec opencode run ${auto:+"$auto"} "$@"
+        # The engine adds what comes in on standard input to the task and waits for it
+        # to end. A program that starts green-code often leaves an input open that
+        # never sends anything, and the run would wait forever. So for a program the
+        # input is read only from a file, or when --stdin asks for it. A person at a
+        # terminal can pipe text in as before.
+        local word words=() input=
+        for word in "$@"; do
+            if [[ $word == --stdin ]]; then
+                input=wanted
+            else
+                words+=("$word")
+            fi
+        done
+        if [[ -z $input && ! -t 0 && ! -t 1 && ! -f /dev/fd/0 ]]; then
+            exec < /dev/null
+        fi
+        # Written this way because bash 3.2 takes an empty list for an unset one.
+        exec opencode run ${auto:+"$auto"} ${words[@]+"${words[@]}"}
     fi
     if [[ $# -gt 0 && $1 != -* && ! -d $1 ]]; then
         exec opencode "$@"

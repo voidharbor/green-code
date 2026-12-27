@@ -44,6 +44,19 @@ cat > "$box/bin/opencode" <<'EOF'
     echo "permission: ${OPENCODE_PERMISSION-none}"
     echo "umask: $(umask)"
 } > "$OPENCODE_RECORD"
+# What its standard input is, without reading it: reading could wait forever.
+if [[ -t 0 ]]; then
+    kind=terminal
+elif [[ /dev/fd/0 -ef /dev/null ]]; then
+    kind=nothing
+elif [[ -p /dev/fd/0 ]]; then
+    kind=pipe
+elif [[ -f /dev/fd/0 ]]; then
+    kind=file
+else
+    kind=other
+fi
+echo "$kind" > "$OPENCODE_RECORD-input"
 EOF
 chmod +x "$box/bin/opencode"
 
@@ -160,7 +173,7 @@ for word in help -h --help; do
     has "$word: effort" 'Ctrl+T switches the effort' "$out"
     has "$word: for agents" 'green-code run --format json "TASK"' "$out"
     has "$word: hand-off note" 'starts with the line HAND-OFF' "$out"
-    has "$word: standard input" 'Add < /dev/null unless you pipe text in' "$out"
+    has "$word: standard input" 'some-command | green-code run --stdin "explain this"' "$out"
     has "$word: settings" 'green-code settings auto-approve on|off' "$out"
     not_started "$word: opencode stays closed"
 done
@@ -210,6 +223,38 @@ same 'the model of a plain OpenCode' 'opencode' "$(agent_seen OPENCODE=1 AI_AGEN
 same 'only letters, digits, dot, dash' 'ab.c-dx' "$(agent_seen GREEN_CODE_AGENT='A b"./c-d: {x}*')"
 same 'at most 32 characters' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "$(agent_seen GREEN_CODE_AGENT=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"
 same 'a name with nothing usable in it' 'program' "$(agent_seen GREEN_CODE_AGENT='!!!')"
+
+echo 'Standard input of a run'
+input_seen() { cat "$record-input" 2>/dev/null || echo 'opencode was not started'; }
+launch 'piped text' run hello
+same 'a program that pipes: not read' 'nothing' "$(input_seen)"
+same 'a program that pipes: the words are passed on' 'args: [run] [--auto] [hello]' "$(recorded | head -n 1)"
+launch 'piped text' run --stdin hello
+same '--stdin: read' 'pipe' "$(input_seen)"
+same '--stdin: the engine does not get that word' 'args: [run] [--auto] [hello]' "$(recorded | head -n 1)"
+launch 'piped text' run hello --stdin --model x
+same '--stdin after the task' 'pipe args: [run] [--auto] [hello] [--model] [x]' "$(input_seen) $(recorded | head -n 1)"
+launch 'piped text' run
+same 'a run with no words' 'nothing args: [run] [--auto]' "$(input_seen) $(recorded | head -n 1)"
+printf 'from a file\n' > "$box/task.txt"
+rm -f "$record" "$record-input"
+(cd "$box/project" && in_box "$shell" "$launcher" run hello < "$box/task.txt" > /dev/null 2>&1)
+same 'a file as input is read' 'file' "$(input_seen)"
+rm -f "$record" "$record-input"
+(cd "$box/project" && in_box "$shell" "$launcher" run hello <&- > /dev/null 2>&1)
+same 'no input at all' 'nothing' "$(input_seen)"
+# An input that stays open and sends nothing. The engine itself would wait for it forever.
+mkfifo "$box/idle"
+exec 9<> "$box/idle"
+rm -f "$record" "$record-input"
+(cd "$box/project" && in_box "$shell" "$launcher" run hello <&9 > /dev/null 2>&1)
+exec 9>&-
+same 'an input that stays open and silent: not read' 'nothing' "$(input_seen)"
+launch 'piped text'
+same 'the full screen keeps its input' 'pipe' "$(input_seen)"
+launch 'piped text' serve
+same 'other commands keep their input' 'pipe' "$(input_seen)"
+rm -f "$record-input" "$box/task.txt" "$box/idle"
 
 echo 'The auto-approve setting'
 launch '' settings
@@ -822,6 +867,11 @@ echo 3 > "$control/delay"
 terminal 'now asking' ^C -- "$shell" -c 'echo "now asking"; exec "$0" "$1" whoami' "$shell" "$launcher"
 same 'Control-C during a request: status' 130 "$rc"
 rm "$control/delay"
+rm -f "$record-input"
+# shellcheck disable=SC2016
+terminal -- "$shell" -c 'echo piped | "$0" "$1" run hello' "$shell" "$launcher"
+same 'a person at a terminal can pipe text in' 'pipe' "$(input_seen)"
+rm -f "$record-input"
 
 echo 'Sign out'
 token=$(cat "$settings/token")

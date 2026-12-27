@@ -178,11 +178,11 @@ A coding agent such as Claude Code or Codex can give green-code a task and read 
 
 ```
 cd ~/some/project
-green-code run "Add a --json flag to report.py and a test for it" < /dev/null
+green-code run "Add a --json flag to report.py and a test for it"
 ```
 
 - It works in the current folder, runs until the task is done and prints the model's messages. The last message ends with the hand-off note above. Search the output for the line `HAND-OFF`.
-- Close standard input with `< /dev/null` unless you pipe text in. Text on standard input is added to the task, and an input that stays open and sends nothing makes green-code wait for it.
+- Standard input is not read when a program starts green-code, so an input that stays open cannot make a run wait. To add piped text to the task, put `--stdin` among the words: `git diff | green-code run --stdin "review this"`. Input from a file (`< notes.txt`) is always read, and a person typing at a terminal can pipe without `--stdin`.
 - `green-code run --format json "..."` prints JSON events instead of text.
 - `green-code run -c "..."` goes on in the last session. `-s ID` goes on in a given one.
 - The launcher tells the model server who started it, in the header `X-Green-Code-Agent`: the name in `GREEN_CODE_AGENT` if you set one, `codex`, `gemini` or `claude-code` when one of those started it, `green-code` when its own model did, otherwise `person` or `program`. It is a label for the server's screens and log, not a permission.
