@@ -61,7 +61,7 @@ On a Mac that has never used developer tools, the line first opens Apple's windo
 5. Go to the folder you want to work in and type `green-code`.
 
 
-Type `/models` inside the screen to switch models. Only green-code's own models are listed there: models from other providers set up on the same computer are left out, so a paid cloud model cannot be picked by accident. `green-code models` fetches the current list from the server and prints it. The server sends only the names of the models and their context sizes. The launcher checks them and writes the config itself, so the server cannot add plugins or commands to it.
+Type `/models` inside the screen to switch models. Only green-code's own models are listed there: models from other providers set up on the same computer are left out, so a paid cloud model cannot be picked by accident. To use another provider's models, start plain OpenCode for those. On the machine that runs Ollama you can also add the provider's name to `enabled_providers` in `opencode.json`; when you are signed in to a server the launcher writes the config itself, so there is no such switch. `green-code models` fetches the current list from the server and prints it. The server sends only the names of the models and their context sizes. The launcher checks them and writes the config itself, so the server cannot add plugins or commands to it.
 
 `green-code whoami` shows who is signed in. `green-code logout` signs out and removes the sign-in from the computer. The next `green-code login` remembers the address. If you sign in again while you are signed in, the old sign-in is ended once the new one has worked.
 
