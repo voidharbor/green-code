@@ -30,6 +30,12 @@
           "limit": {
             "context": 65536,
             "output": 8192
+          },
+          "variants": {
+            "auto": {},
+            "fast": {
+              "reasoningEffort": "none"
+            }
           }
         },
         "qwen4-3bit": {
@@ -40,6 +46,12 @@
           "limit": {
             "context": 32768,
             "output": 8192
+          },
+          "variants": {
+            "auto": {},
+            "fast": {
+              "reasoningEffort": "none"
+            }
           }
         },
         "qwen4-3bit-abliterated": {
@@ -50,6 +62,12 @@
           "limit": {
             "context": 32768,
             "output": 8192
+          },
+          "variants": {
+            "auto": {},
+            "fast": {
+              "reasoningEffort": "none"
+            }
           }
         }
       }

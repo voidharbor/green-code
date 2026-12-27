@@ -62,7 +62,8 @@ print(json.dumps({
         "npm": "@ai-sdk/openai-compatible",
         "options": {"baseURL": server + "/v1", "apiKey": "{env:GREEN_CODE_TOKEN}"},
         "models": {name: {"name": name, "tool_call": True, "reasoning": True, "temperature": True,
-                          "limit": {"context": int(context), "output": 8192}}
+                          "limit": {"context": int(context), "output": 8192},
+                          "variants": {"auto": {}, "fast": {"reasoningEffort": "none"}}}
                    for name, context in zip(models[::2], models[1::2])},
     }},
 }))' "$server" "$@"
@@ -150,6 +151,7 @@ for word in help -h --help; do
     launch '' "$word"
     has "$word: usage" 'green-code login [SERVER-URL]' "$out"
     has "$word: mentions OpenCode" 'Everything else goes straight to OpenCode' "$out"
+    has "$word: effort" 'Ctrl+T switches the effort' "$out"
     not_started "$word: opencode stays closed"
 done
 
@@ -438,8 +440,10 @@ tui = json.load(open(repo + "/tui.json"))
 assert config["mcp"]["chrome"] == {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"],
                                    "enabled": False, "timeout": 120000}, config["mcp"]
 assert "./chrome-toggle.mjs" in tui["plugin"], tui
+for name, model in config["provider"]["ollama"]["models"].items():
+    assert model["variants"] == {"auto": {}, "fast": {"reasoningEffort": "none"}}, name
 PYTHON
-same 'the local config holds the browser tools, switched off' 0 "$?"
+same 'the local config holds the browser tools, switched off, and both efforts' 0 "$?"
 
 echo 'Refresh'
 printf 'default new-1\nnew-1 1\n' > "$control/models"

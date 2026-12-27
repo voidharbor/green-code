@@ -49,7 +49,9 @@ green-code: a coding helper that runs in your terminal.
   green-code help                 show this text
 
 Inside green-code, /chrome turns the browser tools on and off, and /mcps does
-the same for every other MCP server.
+the same for every other MCP server. Ctrl+T switches the effort: fast answers
+without thinking first, auto lets the model decide. Auto is what you get when
+you pick nothing.
 
 Everything else goes straight to OpenCode. See: opencode --help
 EOF
@@ -185,7 +187,7 @@ make_config() {
         [[ $names != *" $model "* ]] || continue
         names="$names$model "
         [[ -n $first ]] || first=$model
-        printf -v entry '"%s": {"name": "%s", "tool_call": true, "reasoning": true, "temperature": true, "limit": {"context": %s, "output": 8192}}' \
+        printf -v entry '"%s": {"name": "%s", "tool_call": true, "reasoning": true, "temperature": true, "limit": {"context": %s, "output": 8192}, "variants": {"auto": {}, "fast": {"reasoningEffort": "none"}}}' \
             "$model" "$model" "$context"
         models="$models${models:+, }$entry"
     done < "$work/reply"
