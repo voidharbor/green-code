@@ -60,8 +60,9 @@ green-code: a coding helper that runs in your terminal.
                                   when nothing is set
   green-code settings venice on|off
                                   on: the models of your Venice AI account
-                                  are listed with the others, once you have
-                                  given your key with
+                                  are listed with the others when you start
+                                  green-code yourself at a terminal, once
+                                  you have given your key with
                                   green-code auth login --provider venice
                                   off: they are not. That is what you get
                                   when nothing is set
@@ -79,6 +80,8 @@ make a run wait. To add piped text to the task, put --stdin among the words:
   some-command | green-code run --stdin "explain this"
 Set GREEN_CODE_AGENT=your-name to tell the model server who is asking. Claude
 Code, Codex and Gemini are recognised without it.
+The models of Venice AI are only for a person at a terminal. A start by a
+program that names one ends with status 1 and says so.
 
 The model follows rules.md in the green-code folder. After a task that changed
 files, its last message ends with a note that starts with the line HAND-OFF and
@@ -490,6 +493,7 @@ settings_command() {
         if [[ $2 == on ]]; then
             printf '%s\n' 'venice is on. The models of your Venice AI account are listed with the others.' \
                 'A chat with one of them is sent to Venice AI and is paid for there.' \
+                'They are there when you start green-code yourself at a terminal, never for an agent or a program.' \
                 'To add your key, once: green-code auth login --provider venice' \
                 'It takes effect the next time green-code starts.'
         else
@@ -627,6 +631,39 @@ screen_steps_back() {
     return 1
 }
 
+# allow_venice SETTING: with the setting on, the engine also lists the models of the person's
+# own Venice AI account. A chat on one of them leaves this computer and costs that person
+# money, so the start has to come from a person at a terminal as well. green-code never sees
+# the key: the engine keeps it in its own store.
+allow_venice() {
+    [[ $1 == on ]] || return 0
+    started_by_person || return 0
+    export GREEN_CODE_VENICE=venice
+}
+
+# names_venice [WORD ...]: the words pick a Venice model with -m or --model.
+names_venice() {
+    local word before=
+    for word in "$@"; do
+        case $word in
+            --) return 1 ;;
+            --model=venice/* | -m=venice/*) return 0 ;;
+            venice/*) [[ $before != -m && $before != --model ]] || return 0 ;;
+        esac
+        before=$word
+    done
+    return 1
+}
+
+# need_venice [WORD ...]: ends a start that asks for a Venice model and does not get them.
+# Going on with another model than the one asked for would mislead the caller.
+need_venice() {
+    [[ -z ${GREEN_CODE_VENICE:-} ]] || return 0
+    ! wants_help "$@" || return 0
+    ! names_venice "$@" || die 'Venice models are not available for this start.' \
+        'They are for a person at a terminal, switched on with: green-code settings venice on'
+}
+
 launch() {
     local auto=--auto choice= check= venice= name
     # exec skips the EXIT trap.
@@ -658,11 +695,9 @@ launch() {
     fi
     # The configs list this name as one more provider whose models may be shown. A name
     # from outside could show the models of any provider that has a key on this computer.
+    # The setting alone is not enough: who started this is asked further down.
     unset GREEN_CODE_VENICE
     [[ ! -f $settings/venice ]] || read -r venice 2> /dev/null < "$settings/venice" || true
-    if [[ $venice == on ]]; then
-        export GREEN_CODE_VENICE=venice
-    fi
     # The kit that "green-code import" writes loads the file this names as instructions for
     # the model. Only green-code may decide that, so one that came in from outside is dropped.
     unset GREEN_CODE_MEMORY
@@ -682,7 +717,7 @@ launch() {
         # never sends anything, and the run would wait forever. So for a program the
         # input is read only from a file, or when --stdin asks for it. A person at a
         # terminal can pipe text in as before.
-        local word before= words=() input= ultra= shut= task=
+        local word before= words=() input= ultra= shut= elsewhere= task=
         for word in "$@"; do
             case $word in
                 --stdin)
@@ -696,7 +731,8 @@ launch() {
                 ultracode) [[ -n $task || $before != --variant ]] || ultra=asked ;;
                 # A run on another server has no helpers: the tool would live over there.
                 # Nor has one with a port that other programs could send messages to.
-                --attach | --attach=* | --port | --port=*) shut=yes ;;
+                --attach | --attach=*) shut=yes elsewhere=yes ;;
+                --port | --port=*) shut=yes ;;
             esac
             words+=("$word")
             before=$word
@@ -707,6 +743,9 @@ launch() {
             # Otherwise the caller would believe it had ultracode.
             [[ -n ${GREEN_CODE_ULTRA:-} ]] || printf '%s\n' 'ultracode is not available for this run, going on without it.' >&2
         fi
+        # No Venice with a port either. On another server, that server's own list counts.
+        [[ -n $shut ]] || allow_venice "$venice"
+        [[ -n $elsewhere ]] || need_venice ${words[@]+"${words[@]}"}
         if [[ -z $input && ! -t 0 && ! -t 1 && ! -f /dev/fd/0 ]]; then
             exec < /dev/null
         fi
@@ -715,6 +754,11 @@ launch() {
         exec opencode run ${auto:+"$auto"} ${words[@]+"${words[@]}"}
     fi
     if [[ $# -gt 0 && $1 != -* && ! -d $1 ]]; then
+        # Listing the models and giving the key are no chat. The other engine commands stay
+        # without Venice: a server started here would hand its models to any program.
+        case $1 in
+            models | auth | providers) allow_venice "$venice" ;;
+        esac
         if [[ $1 == attach ]]; then
             own_title
             leave_note attach "$@"
@@ -728,9 +772,13 @@ launch() {
     fi
     own_title
     export GREEN_CODE_ATTACHED="$settings/attached"
-    if plain_screen "$@" && screen_steps_back; then
-        allow_helpers
+    if plain_screen "$@"; then
+        allow_venice "$venice"
+        if screen_steps_back; then
+            allow_helpers
+        fi
     fi
+    need_venice "$@"
     leave_note screen "$@"
     exec opencode ${auto:+"$auto"} "$@"
 }

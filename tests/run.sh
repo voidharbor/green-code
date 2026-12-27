@@ -199,6 +199,7 @@ green-code run --help' "$out"
     has "$word: project-check setting" 'green-code settings project-check on|off' "$out"
     has "$word: venice setting" 'green-code settings venice on|off' "$out"
     has "$word: how to add the Venice key" 'green-code auth login --provider venice' "$out"
+    has "$word: Venice is for a person" 'A start by a program that names one ends with status 1 and says so.' "${out//$'\n'/ }"
     has "$word: project-check result" 'With project-check on, it runs green-code check on its change first and lists the result under Verified.' "${out//$'\n'/ }"
     not_started "$word: opencode stays closed"
 done
@@ -454,6 +455,7 @@ launch '' settings venice on
 same 'venice on: status' 0 "$rc"
 same 'venice on: message' 'venice is on. The models of your Venice AI account are listed with the others.
 A chat with one of them is sent to Venice AI and is paid for there.
+They are there when you start green-code yourself at a terminal, never for an agent or a program.
 To add your key, once: green-code auth login --provider venice
 It takes effect the next time green-code starts.' "$out"
 not_started 'venice on: opencode stays closed'
@@ -465,8 +467,10 @@ same 'settings: shows venice on' '0 auto-approve  on
 project-check  off
 venice  on' "$rc $out"
 not_started 'settings after venice on: opencode stays closed'
-provider 'venice on' venice
-provider 'venice on, caller names another provider' venice GREEN_CODE_VENICE=opencode
+# These starts come from a program, so none of them gets it. What a person at a terminal
+# gets is checked further down, under 'Who gets the Venice models'.
+provider 'venice on, started by a program' unset
+provider 'venice on, a program names a provider' unset GREEN_CODE_VENICE=venice
 launch '' run hello
 same 'venice on: run keeps its arguments' 'args: [run] [--auto] [hello]' "$(recorded | head -n 1)"
 same 'venice on: run stays quiet' '' "$out"
@@ -497,8 +501,6 @@ for value in ON yes venice opencode ''; do
     printf '%s' "$value" > "$settings/venice"
     provider "venice file holds '$value'" unset
 done
-printf 'on\noff\n' > "$settings/venice"
-provider 'venice reads only the first line' venice
 rm -f "$record-venice"
 rm -rf "$settings"
 
@@ -1948,6 +1950,94 @@ same 'found where its own installer puts it' "ultra: yes helpers: claude claude:
 rm "$box/home/.local/bin/claude"
 rmdir "$box/home/.local/bin"
 rm -f "$record-ultra"
+
+echo 'Who gets the Venice models'
+venice_seen() { cat "$record-venice" 2>/dev/null || echo 'opencode was not started'; }
+no_venice='Venice models are not available for this start.
+They are for a person at a terminal, switched on with: green-code settings venice on'
+# typed [NAME=VALUE ...] -- [WORD ...]: like person, with the record of the last start cleared.
+typed() {
+    rm -f "$record-venice"
+    person "$@"
+}
+# refused LABEL: the start in the terminal ended with that sentence and status 1.
+refused() {
+    same "$1: status" 1 "$rc"
+    has "$1: says why" "$no_venice" "${out//$'\r'/}"
+}
+typed --
+same 'nothing set: a person at the full screen gets none' unset "$(venice_seen)"
+typed -- run -m venice/some-model hello
+refused 'nothing set: a person who names a Venice model'
+same 'nothing set: and the engine is not started' 'opencode was not started' "$(venice_seen)"
+printf 'on\n' > "$settings/venice"
+for words in '' '-c' '-m venice/some-model' 'run hello' 'run -m venice/some-model hello' 'run --model=venice/some-model hello' \
+    'models' 'models venice' 'auth login --provider venice' 'providers list'; do
+    # shellcheck disable=SC2086
+    typed -- $words
+    same "on, a person: green-code $words" venice "$(venice_seen)"
+done
+typed -- run -m venice/some-model hello
+same 'on, a person: the model is passed on as typed' 'args: [run] [--auto] [-m] [venice/some-model] [hello]' "$(recorded | head -n 1)"
+lacks 'on, a person: nothing is said' 'Venice' "$out"
+typed GREEN_CODE_VENICE=opencode --
+same 'on, a person: a name from outside is replaced by ours' venice "$(venice_seen)"
+# A server would hand the models to any program. A port does the same. --prompt and the
+# other words the full screen is not plain with are a no, as for ultracode.
+for words in serve 'attach http://127.0.0.1:4096' 'session list' 'run --port 4096 hello' \
+    'run --attach http://127.0.0.1:4096 hello' '--port 4096' '--prompt hello' '--mini'; do
+    # shellcheck disable=SC2086
+    typed GREEN_CODE_VENICE=venice -- $words
+    same "on, a person: green-code $words gets none" unset "$(venice_seen)"
+done
+typed -- run --attach http://127.0.0.1:4096 -m venice/some-model hello
+same 'on another server its own list counts: the run goes on' 'args: [run] [--auto] [--attach] [http://127.0.0.1:4096] [-m] [venice/some-model] [hello]' "$(recorded | head -n 1)"
+for words in 'run --port 4096 -m venice/some-model hello' '--prompt hello -m venice/some-model' '--port 4096 --model venice/some-model'; do
+    # shellcheck disable=SC2086
+    typed -- $words
+    refused "on, a person: green-code $words"
+    same "on, a person: green-code $words starts nothing" 'opencode was not started' "$(venice_seen)"
+done
+for mark in OPENCODE=1 CLAUDECODE=1 AI_AGENT=claude-code_2-1-358_agent CODEX_THREAD_ID=019b GEMINI_CLI=1 GREEN_CODE_BELOW=1; do
+    typed "$mark" GREEN_CODE_VENICE=venice --
+    same "on: none with $mark around, full screen" unset "$(venice_seen)"
+    typed "$mark" -- run hello
+    same "on: none with $mark around, run" unset "$(venice_seen)"
+    typed "$mark" -- run -m venice/some-model hello
+    refused "on: with $mark around, a named Venice model"
+done
+# A program. Its start never gets them, and it is never moved to another model in silence.
+for words in 'run -m venice/some-model hello' 'run --model venice/some-model hello' 'run --model=venice/some-model hello' \
+    'run -m=venice/some-model hello' '-m venice/some-model' '--model=venice/some-model -c'; do
+    # shellcheck disable=SC2086
+    launch '' $words
+    same "on, a program: green-code $words" "1 $no_venice" "$rc $out"
+    not_started "on, a program: green-code $words starts nothing"
+done
+rm -f "$record-venice"
+launch '' run hello
+same 'on, a program that names no model runs as before' "0  unset" "$rc $out $(venice_seen)"
+same 'on, a program: the words are passed on' 'args: [run] [--auto] [hello]' "$(recorded | head -n 1)"
+for words in 'run -m deepthought/small hello' 'run -- -m venice/some-model' 'run say venice/some-model' 'run -m venice/some-model --help' \
+    'run --variant venice/some-model hello'; do
+    # shellcheck disable=SC2086
+    launch '' $words
+    same "on, a program: green-code $words is no asking for Venice" 0 "$rc"
+    lacks "on, a program: green-code $words is told nothing" 'Venice' "$out"
+done
+# The file is read as the other settings are: the first line, and only the word on.
+for value in ON yes venice opencode off ''; do
+    printf '%s' "$value" > "$settings/venice"
+    typed --
+    same "a person, the file holds '$value'" unset "$(venice_seen)"
+done
+printf 'on \n' > "$settings/venice"
+typed --
+same 'a person, a space after the word' venice "$(venice_seen)"
+printf 'on\noff\n' > "$settings/venice"
+typed --
+same 'a person, only the first line counts' venice "$(venice_seen)"
+rm -f "$settings/venice" "$record-venice"
 
 echo 'Sign out'
 token=$(cat "$settings/token")
