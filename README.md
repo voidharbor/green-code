@@ -213,6 +213,8 @@ The greeting uses the name you signed in with. It is saved in `~/.config/green-c
 
 All of this shows only in the full screen view. `green-code run` does not load it, and its output stays the same.
 
+Every `green-code run`, `green-code attach` and full screen start leaves a small note in `~/.config/green-code/attached`, so the screen can show who is using green-code on this computer. The file is named after the process number and holds two lines: the name of who started it, as in "Use it from another agent", and `run`, `screen` or `attach`. It says nothing about the task, only your own account can read it, and once more than 20 have piled up, the next start removes the old ones.
+
 ## The browser: /chrome
 
 Type `/chrome` inside green-code to give the model a browser. It can then open pages, read them, click and fill in forms. Type `/chrome` again to take the browser away.

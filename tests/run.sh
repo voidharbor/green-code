@@ -35,6 +35,7 @@ cat > "$box/bin/opencode" <<'EOF'
 #!/usr/bin/env bash
 echo "user: ${GREEN_CODE_USER-none}" > "${OPENCODE_RECORD:?}-user"
 echo "own title off: ${OPENCODE_DISABLE_TERMINAL_TITLE-no}" > "${OPENCODE_RECORD:?}-title"
+echo "attached: ${GREEN_CODE_ATTACHED-none}" > "${OPENCODE_RECORD:?}-attached"
 {
     echo "args:$(printf ' [%s]' "$@")"
     echo "token: ${GREEN_CODE_TOKEN-none}"
@@ -429,10 +430,11 @@ same 'token file mode' '-rw-------' "$(mode "$settings/token")"
 same 'folder mode' 'drwx------' "$(mode "$settings")"
 same 'config' "$(config small small 65536 Big_1.5:q3-x 32768)" "$(saved_config)"
 same 'config file mode' '-rw-------' "$(mode "$settings/opencode.json")"
-for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs chrome-toggle.mjs green-look.tsx look-state.mjs buddy.json phosphor.json; do
+for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs chrome-toggle.mjs green-look.tsx look-state.mjs buddy.json phosphor.json \
+    green-attached.tsx attached-state.mjs agents.json; do
     if cmp -s "$repo/$name" "$settings/$name"; then pass; else fail "$name is copied"; fi
 done
-same 'nothing else in the folder' 'buddy.json chrome-toggle.mjs follow-edits.tsx green-look.tsx latest-edit.mjs local-sampling.mjs look-state.mjs opencode.json phosphor.json server token tui.json user ' \
+same 'nothing else in the folder' 'agents.json attached attached-state.mjs buddy.json chrome-toggle.mjs follow-edits.tsx green-attached.tsx green-look.tsx latest-edit.mjs local-sampling.mjs look-state.mjs opencode.json phosphor.json server token tui.json user ' \
     "$(cd "$settings" && printf '%s ' *)"
 launch '' whoami
 same 'whoami' "0 anna on $server" "$rc $out"
@@ -476,6 +478,7 @@ echo 'The look, and what an agent gets'
 mkdir "$box/talking"
 cat > "$box/talking/opencode" <<'SCRIPT'
 #!/usr/bin/env bash
+echo "$$" > "$OPENCODE_RECORD-pid"
 "${0%/*}/../bin/opencode" "$@"
 printf '{"type":"text"}\nno line end'
 printf 'a note' >&2
@@ -487,7 +490,7 @@ look_settings=$box/look/.config/green-code
 look() {
     local typed=$1
     shift
-    rm -f "$record" "$record-user" "$record-title"
+    rm -f "$record" "$record-user" "$record-title" "$record-attached" "$record-pid"
     (cd "$box/project" && printf '%s' "$typed" | in_box env HOME="$box/look" PATH="$box/talking:$box/bin:$PATH" \
         GREEN_CODE_LOCAL_URL="$server" "$shell" "$launcher" "$@" > "$box/look-out" 2> "$box/look-err")
     rc=$?
@@ -539,11 +542,117 @@ echo alex > "$look_settings/user"
 look '' logout
 if [[ -e $look_settings/user ]]; then fail 'signing out when not signed in removes the name'; else pass; fi
 if out=$(python3 "$repo/tests/frames.py" "$repo/buddy.json" 2>&1); then pass; else fail 'the frames in buddy.json' "$out"; fi
+if out=$(python3 "$repo/tests/marks.py" "$repo/agents.json" 2>&1); then pass; else fail 'the marks in agents.json' "$out"; fi
 if command -v node > /dev/null 2>&1; then
     if out=$(node --test "$repo/tests/look-state.test.mjs" 2>&1); then pass; else fail 'tests/look-state.test.mjs' "$out"; fi
+    if out=$(node --test "$repo/tests/attached-state.test.mjs" 2>&1); then pass; else fail 'tests/attached-state.test.mjs' "$out"; fi
 else
     echo '    skipped tests/look-state.test.mjs: node is not installed'
 fi
+
+echo 'The note each start leaves'
+notes=$look_settings/attached
+seen_pid() { cat "$record-pid" 2>/dev/null || echo 'opencode was not started'; }
+seen_attached() { cat "$record-attached" 2>/dev/null || echo 'opencode was not started'; }
+# leaves NAME KIND [ARG ...]
+leaves() {
+    local name=$1 kind=$2
+    shift 2
+    rm -rf "$notes"
+    look '' "$@"
+    same "$name: one note, named after the process of the engine" "$(seen_pid)" "$(ls "$notes" 2>&1)"
+    printf 'program\n%s\n' "$kind" > "$box/expected"
+    if cmp -s "$box/expected" "$notes/$(seen_pid)"; then pass; else fail "$name: what is in the note" "$(cat "$notes"/* 2>&1)"; fi
+}
+rm -rf "$look_settings"
+umask_here=$(umask)
+umask 022
+leaves 'run' run run hello
+same 'the note is private' '-rw-------' "$(mode "$notes/$(seen_pid)")"
+same 'its folder is private' 'drwx------' "$(mode "$notes")"
+same 'a settings folder that was missing is private' 'drwx------' "$(mode "$look_settings")"
+same 'the engine has the umask of the caller' 'umask: 0022' "$(recorded | grep '^umask:')"
+umask "$umask_here"
+same 'run: is not told about the notes' 'attached: none' "$(seen_attached)"
+leaves 'full screen' screen
+same 'full screen: is told where the notes are' "attached: $notes" "$(seen_attached)"
+leaves 'full screen in a folder' screen "$box/project"
+leaves 'attach' attach attach http://127.0.0.1:4096
+same 'attach: is not told about the notes' 'attached: none' "$(seen_attached)"
+for words in serve acp models 'session list' 'run --help' 'attach -h' --help help settings whoami logout 'import --dry-run'; do
+    rm -rf "$notes"
+    # shellcheck disable=SC2086
+    look '' $words
+    if [[ -e $notes ]]; then fail "$words: leaves no note" "$(ls "$notes")"; else pass; fi
+done
+# noted_name NAME=VALUE: the name in the note of a run started that way.
+noted_name() {
+    rm -rf "$settings/attached"
+    agent_seen "$1" > /dev/null
+    head -n 1 "$settings"/attached/*
+}
+same 'the name of a coding agent' 'claude-code' "$(noted_name AI_AGENT=claude-code_2-1-358_agent)"
+same 'a dot or a line in a name becomes a dash' 'my-bot-5-5' "$(noted_name GREEN_CODE_AGENT=My_bot-5.5)"
+
+# agent_run compares with the same fixed text each time, so all of these print what a normal run prints.
+look "anna
+$password
+" login "$server"
+if [[ -e $notes ]]; then fail 'login: leaves no note'; else pass; fi
+signed_in_files=("$look_settings/opencode.json" "$look_settings/tui.json")
+chmod 500 "$look_settings"
+agent_run 'run, settings folder read only' "${signed_in_files[@]}"
+chmod 700 "$look_settings"
+mkdir "$notes"
+chmod 500 "$notes"
+agent_run 'run, note folder read only' "${signed_in_files[@]}"
+rm -rf "$notes"
+echo mine > "$notes"
+agent_run 'run, a file where the folder should be' "${signed_in_files[@]}"
+same 'a file where the folder should be stays' 'mine' "$(cat "$notes")"
+rm "$notes"
+if [[ -e /dev/full ]]; then
+    # Its process number stays the same up to the engine, so it can put a full disk under the note.
+    cat > "$box/full-disk" <<'SCRIPT'
+#!/usr/bin/env bash
+mkdir "$HOME/.config/green-code/attached"
+ln -s /dev/full "$HOME/.config/green-code/attached/$$"
+exec "$BASH" "${0%/*}/bin/green-code" "$@"
+SCRIPT
+    launcher=$box/full-disk agent_run 'run, disk full' "${signed_in_files[@]}"
+    if [[ -L $notes/$(seen_pid) ]]; then pass; else fail 'run, disk full: the note was on the full disk'; fi
+else
+    echo '    skipped the full disk: there is no /dev/full'
+fi
+
+# dead_notes COUNT: no computer gives out process numbers this high.
+dead_notes() {
+    local number
+    rm -rf "$notes"
+    mkdir "$notes"
+    for ((number = 5000001; number <= 5000000 + $1; number++)); do
+        printf 'program\nrun\n' > "$notes/$number"
+    done
+}
+count_notes() { find "$notes" -type f | grep -c ''; }
+dead_notes 25
+echo mine > "$notes/keep.txt"
+echo mine > "$notes/5000001.txt"
+printf 'program\nrun\n' > "$notes/$$"
+look '' run hello
+same 'old notes go, a live one and other files stay' "$(printf '%s\n' "$$" "$(seen_pid)" 5000001.txt keep.txt | sort)" \
+    "$(cd "$notes" && printf '%s\n' * | sort)"
+dead_notes 19
+agent_run 'run, 20 notes' "${signed_in_files[@]}"
+same '20 notes are left alone' 20 "$(count_notes)"
+agent_run 'run, 21 notes' "${signed_in_files[@]}"
+same '21 notes are cleaned up' "$(seen_pid)" "$(ls "$notes")"
+dead_notes 100
+look '' run hello
+if [[ $(count_notes) -ge 41 ]]; then pass; else fail 'one start looks at 60 notes at most' "left: $(count_notes)"; fi
+look '' run hello
+same 'the next start goes on' "$(seen_pid)" "$(ls "$notes")"
+look '' logout
 
 echo 'Import from Claude Code'
 claude=$box/home/.claude

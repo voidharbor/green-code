@@ -238,7 +238,8 @@ refresh_config() {
 # copy_look_files [all]: without "all", only the copies that are missing or old.
 copy_look_files() {
     local name
-    for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs chrome-toggle.mjs green-look.tsx look-state.mjs buddy.json phosphor.json; do
+    for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs chrome-toggle.mjs green-look.tsx look-state.mjs buddy.json phosphor.json \
+        green-attached.tsx attached-state.mjs agents.json; do
         if [[ ${1:-} == all || ! -e $settings/$name || $app_dir/$name -nt $settings/$name ]]; then
             save "$name" < "$app_dir/$name"
         fi
@@ -468,6 +469,37 @@ settings_command() {
     fi
 }
 
+# leave_note KIND [WORD ...]: a small file for the full screen view, which shows who is
+# using green-code. Its name is the number of this process, which exec turns into the
+# engine. It holds two lines: the caller's name and KIND (run, screen or attach).
+# Whoever starts green-code must not notice it, so it prints nothing and cannot fail, and
+# it starts another program only to make the folder or to remove old notes.
+leave_note() {
+    local kind=$1 folder=$settings/attached file number count=0 dead=()
+    shift
+    # Asking for help is not using it.
+    ! wants_help "$@" || return 0
+    {
+        umask 077
+        [[ -d $folder ]] || mkdir -p -- "$folder"
+        # The full screen view accepts only letters, digits and dashes in a name.
+        printf '%s\n' "${GREEN_CODE_AGENT//[._]/-}" "$kind" > "$folder/$$"
+        umask "$caller_umask"
+        # Nothing of green-code is left when the engine ends, so later starts tidy up.
+        set -- "$folder"/[0-9]*
+        if [[ $# -gt 20 ]]; then
+            for file in "${@:1:60}"; do
+                number=${file##*/}
+                # Written out, because 0-9 matches other signs too in some languages.
+                [[ $number != *[!0123456789]* ]] || continue
+                count=$((count + 1))
+                kill -0 "$number" || dead+=("$file")
+            done
+            [[ $count -le 20 || ${#dead[@]} -eq 0 ]] || rm -f -- "${dead[@]}"
+        fi
+    } 2> /dev/null || true
+}
+
 launch() {
     local auto=--auto choice=
     # exec skips the EXIT trap.
@@ -513,10 +545,12 @@ launch() {
         if [[ -z $input && ! -t 0 && ! -t 1 && ! -f /dev/fd/0 ]]; then
             exec < /dev/null
         fi
+        leave_note run "$@"
         # Written this way because bash 3.2 takes an empty list for an unset one.
         exec opencode run ${auto:+"$auto"} ${words[@]+"${words[@]}"}
     fi
     if [[ $# -gt 0 && $1 != -* && ! -d $1 ]]; then
+        [[ $1 != attach ]] || leave_note attach "$@"
         exec opencode "$@"
     fi
     # For the greeting on the start screen, so only the full screen view gets it.
@@ -526,6 +560,8 @@ launch() {
     fi
     # The look sets the tab title itself. Without this the engine's own name shows first.
     export OPENCODE_DISABLE_TERMINAL_TITLE=1
+    export GREEN_CODE_ATTACHED="$settings/attached"
+    leave_note screen "$@"
     exec opencode ${auto:+"$auto"} "$@"
 }
 
