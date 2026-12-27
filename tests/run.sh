@@ -164,6 +164,16 @@ for word in help -h --help; do
     has "$word: settings" 'green-code settings auto-approve on|off' "$out"
     not_started "$word: opencode stays closed"
 done
+launch '' run --help
+same 'run --help when signed out: goes to opencode' 'args: [run] [--auto] [--help]' "$(recorded | head -n 1)"
+launch '' session list -h
+same '-h on another command when signed out' 'args: [session] [list] [-h]' "$(recorded | head -n 1)"
+for word in login logout whoami settings; do
+    launch '' "$word" --help
+    same "$word --help: status" 0 "$rc"
+    has "$word --help: prints the help" 'green-code login [SERVER-URL]' "$out"
+    not_started "$word --help: opencode stays closed"
+done
 
 echo 'Local way'
 local_url=$server
@@ -382,6 +392,17 @@ $signed_in_env" "$(recorded)"
 launch '' session list
 same 'another command' "args: [session] [list]
 $signed_in_env" "$(recorded)"
+launch '' logout --help
+has 'logout --help when signed in: prints the help' 'green-code login [SERVER-URL]' "$out"
+if [[ -s $settings/token ]]; then pass; else fail 'logout --help: still signed in'; fi
+launch '' logout now
+same 'logout with another word: status' 1 "$rc"
+has 'logout with another word: says how' 'Use it like this: green-code logout' "$out"
+if [[ -s $settings/token ]]; then pass; else fail 'logout with another word: still signed in'; fi
+launch '' whoami please
+same 'whoami with another word: status' 1 "$rc"
+launch '' run --help
+same 'run --help when signed in: goes to opencode' 'args: [run] [--auto] [--help]' "$(recorded | head -n 1)"
 
 echo 'Import from Claude Code'
 claude=$box/home/.claude

@@ -526,16 +526,41 @@ start_local() {
     launch "$@"
 }
 
+wants_help() {
+    local word
+    for word in "$@"; do
+        [[ $word != --help && $word != -h ]] || return 0
+    done
+    return 1
+}
+
 main() {
     find_app_dir
+    # Asking one of green-code's own commands for help must never run it.
+    case ${1:-} in
+        login | logout | whoami | settings)
+            case ${2:-} in
+                help | -h | --help)
+                    usage
+                    return 0
+                    ;;
+            esac
+            ;;
+    esac
     case ${1:-} in
         help | -h | --help) usage ;;
         login)
             shift
             login "$@"
             ;;
-        logout) logout ;;
-        whoami) whoami_command ;;
+        logout)
+            [[ $# -eq 1 ]] || die 'Too many words. Use it like this: green-code logout'
+            logout
+            ;;
+        whoami)
+            [[ $# -eq 1 ]] || die 'Too many words. Use it like this: green-code whoami'
+            whoami_command
+            ;;
         import)
             shift
             import_claude "$@"
@@ -545,7 +570,10 @@ main() {
             settings_command "$@"
             ;;
         *)
-            if signed_in; then
+            if wants_help "$@"; then
+                # Help needs no sign-in and no model.
+                launch "$@"
+            elif signed_in; then
                 start_signed_in "$@"
             else
                 start_local "$@"
