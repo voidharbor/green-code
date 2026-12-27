@@ -56,7 +56,8 @@ elif [[ -f /dev/fd/0 ]]; then
 else
     kind=other
 fi
-echo "$kind" > "$OPENCODE_RECORD-input"
+# Some tests start it without a place to record. Those must leave nothing behind.
+[[ -z ${OPENCODE_RECORD:-} ]] || echo "$kind" > "$OPENCODE_RECORD-input"
 EOF
 chmod +x "$box/bin/opencode"
 
