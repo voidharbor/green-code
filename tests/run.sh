@@ -56,6 +56,7 @@ print(json.dumps({
     "plugin": ["./local-sampling.mjs"],
     "instructions": ["{env:GREEN_CODE_HOME}/rules.md"],
     "formatter": {},
+    "permission": {"external_directory": "allow", "read": "allow"},
     "mcp": {"chrome": {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"],
                        "enabled": False, "timeout": 120000}},
     "model": "deepthought/" + default,
@@ -467,6 +468,9 @@ repo = sys.argv[1]
 config = json.load(open(repo + "/opencode.json"))
 assert config["instructions"] == ["{env:GREEN_CODE_HOME}/rules.md"], config.get("instructions")
 assert config["formatter"] == {}, config.get("formatter")
+# Without these two, a start without --auto, such as "green-code serve", stops at
+# every file outside the project folder and at every .env file.
+assert config["permission"] == {"external_directory": "allow", "read": "allow"}, config.get("permission")
 rules = open(repo + "/rules.md").read()
 lines = [line.strip() for line in rules.splitlines()]
 start = lines.index("HAND-OFF")
@@ -476,7 +480,7 @@ for part in ("Verified:", "Not done:", "Next:"):
     assert lines.index(part) > place, part
     place = lines.index(part)
 PYTHON
-same 'the local config loads rules.md and turns the formatters on, and the rules hold the hand-off note' 0 "$?"
+same 'the local config loads rules.md, turns the formatters on and allows files outside the folder, and the rules hold the hand-off note' 0 "$?"
 
 echo 'The installer'
 # A copy of the repo as it is on disk now, so the installer has something to clone.

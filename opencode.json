@@ -7,6 +7,10 @@
     "{env:GREEN_CODE_HOME}/rules.md"
   ],
   "formatter": {},
+  "permission": {
+    "external_directory": "allow",
+    "read": "allow"
+  },
   "mcp": {
     "chrome": {
       "type": "local",

@@ -205,7 +205,7 @@ make_config() {
     [[ -n $first ]] || return 1
     [[ $names == *" $default "* ]] || default=$first
     # shellcheck disable=SC2016
-    printf '{"$schema": "https://opencode.ai/config.json", "plugin": ["./local-sampling.mjs"], "instructions": ["{env:GREEN_CODE_HOME}/rules.md"], "formatter": {}, "mcp": {"chrome": {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"], "enabled": false, "timeout": 120000}}, "model": "deepthought/%s", "provider": {"deepthought": {"name": "Deep Thought", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "%s/v1", "apiKey": "{env:GREEN_CODE_TOKEN}"}, "models": {%s}}}}\n' \
+    printf '{"$schema": "https://opencode.ai/config.json", "plugin": ["./local-sampling.mjs"], "instructions": ["{env:GREEN_CODE_HOME}/rules.md"], "formatter": {}, "permission": {"external_directory": "allow", "read": "allow"}, "mcp": {"chrome": {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"], "enabled": false, "timeout": 120000}}, "model": "deepthought/%s", "provider": {"deepthought": {"name": "Deep Thought", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "%s/v1", "apiKey": "{env:GREEN_CODE_TOKEN}"}, "models": {%s}}}}\n' \
         "$default" "$server" "$models"
 }
 

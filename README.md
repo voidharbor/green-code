@@ -250,6 +250,7 @@ Each skill adds a line to what the model reads at the start of every chat. The r
 ## Know this before you run it
 
 - It starts OpenCode with `--auto`. Anything that is not explicitly denied is approved without asking, so the model edits files and runs commands on its own. Run it in a folder you can restore, such as a git repo with your work committed.
+- The model can reach everything your user account can, not only the folder you start it in: other folders, other drives that are mounted (in WSL that includes the Windows drives under `/mnt`), and `.env` files. The configs allow that in every way of starting it, so an agent that is attached to `green-code serve` is not stopped by a question nobody answers. To fence it in, change the `permission` block in `opencode.json`.
 - If you are not signed in and Ollama is not running, it says `Not signed in` and stops. If the model name is not in `ollama list`, OpenCode still opens and the first message fails.
 - `limit.context` has to match the context the Ollama model really runs with. If the model's is smaller, Ollama drops the oldest part of the conversation without saying so.
 - The panel and `/chrome` use OpenCode's TUI plugin API, and an OpenCode update can break them. If the screen fails to start after an update, delete the `plugin` line from `tui.json`.
