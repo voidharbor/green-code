@@ -41,6 +41,7 @@ cat > "$box/bin/opencode" <<'EOF'
     echo "home: ${GREEN_CODE_HOME-none}"
     echo "kit: ${OPENCODE_CONFIG_DIR-none}"
     echo "agent: ${GREEN_CODE_AGENT-none}"
+    echo "permission: ${OPENCODE_PERMISSION-none}"
     echo "umask: $(umask)"
 } > "$OPENCODE_RECORD"
 EOF
@@ -160,6 +161,7 @@ for word in help -h --help; do
     has "$word: for agents" 'green-code run --format json "TASK"' "$out"
     has "$word: hand-off note" 'starts with the line HAND-OFF' "$out"
     has "$word: standard input" 'Add < /dev/null unless you pipe text in' "$out"
+    has "$word: settings" 'green-code settings auto-approve on|off' "$out"
     not_started "$word: opencode stays closed"
 done
 
@@ -171,6 +173,7 @@ tui: $repo/tui.json
 home: $repo
 kit: none
 agent: program
+permission: none
 umask: $(umask)"
 launch ''
 same 'start' "args: [--auto]
@@ -192,6 +195,40 @@ same 'a name the caller set wins' 'codex' "$(agent_seen AI_AGENT=claude-code_2-1
 same 'only letters, digits, dot, dash' 'ab.c-dx' "$(agent_seen GREEN_CODE_AGENT='A b"./c-d: {x}*')"
 same 'at most 32 characters' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "$(agent_seen GREEN_CODE_AGENT=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"
 same 'a name with nothing usable in it' 'program' "$(agent_seen GREEN_CODE_AGENT='!!!')"
+
+echo 'The auto-approve setting'
+launch '' settings
+same 'settings: on when nothing is set' '0 auto-approve  on' "$rc $out"
+launch '' settings auto-approve off
+same 'off: status' 0 "$rc"
+has 'off: says what changes' 'auto-approve is off. The model asks before' "$out"
+has 'off: says what happens without a screen' 'the answer is no' "$out"
+same 'off: saved' 'off' "$(cat "$settings/auto-approve")"
+same 'off: file mode' '-rw-------' "$(mode "$settings/auto-approve")"
+same 'off: folder mode' 'drwx------' "$(mode "$settings")"
+launch '' settings
+same 'settings: shows off' 'auto-approve  off' "$out"
+launch '' run 'fix the test'
+has 'off, run: no --auto' 'args: [run] [fix the test]' "$(recorded)"
+has 'off, run: the model has to ask' 'permission: {"edit": "ask", "bash": "ask", "webfetch": "ask", "external_directory": "ask"}' "$(recorded)"
+launch ''
+has 'off, start: no --auto' 'args: []' "$(recorded)"
+launch '' settings auto-approve on
+has 'on: says so' 'auto-approve is on' "$out"
+launch '' run 'fix the test'
+has 'on, run: --auto again' 'args: [run] [--auto] [fix the test]' "$(recorded)"
+has 'on, run: nothing asks' 'permission: none' "$(recorded)"
+launch '' settings auto-approve maybe
+same 'a wrong value: status' 1 "$rc"
+has 'a wrong value: says how' 'It can be on or off.' "$out"
+same 'a wrong value: the setting stays' 'on' "$(cat "$settings/auto-approve")"
+launch '' settings auto-approve
+same 'no value: status' 1 "$rc"
+launch '' settings colour blue
+same 'an unknown setting: status' 1 "$rc"
+has 'an unknown setting: says which there are' 'The only setting is auto-approve.' "$out"
+not_started 'settings: opencode stays closed'
+rm -rf "$settings"
 launch '' "$box/project"
 same 'folder' "args: [--auto] [$box/project]
 $local_env" "$(recorded)"
@@ -313,6 +350,7 @@ tui: $settings/tui.json
 home: $repo
 kit: none
 agent: program
+permission: none
 umask: $(umask)"
 launch ''
 same 'start' "args: [--auto]

@@ -134,6 +134,7 @@ green-code ~/some/project        start in that folder
 green-code run "fix the test"    send one prompt, no full screen app
 green-code models                any other opencode command passes straight through
 green-code import                bring in your Claude Code skills, commands and MCP servers
+green-code settings              show the settings; auto-approve is the only one
 green-code help                  list the commands
 ```
 
@@ -251,6 +252,7 @@ Each skill adds a line to what the model reads at the start of every chat. The r
 ## Know this before you run it
 
 - It starts OpenCode with `--auto`. Anything that is not explicitly denied is approved without asking, so the model edits files and runs commands on its own. Run it in a folder you can restore, such as a git repo with your work committed.
+- `green-code settings auto-approve off` turns that off. The model then asks before it edits a file, runs a command, fetches a web page or touches a file outside the folder. Where there is no screen to ask on, such as `green-code run`, the answer is no. `green-code settings auto-approve on` brings it back, and `green-code settings` shows which it is. The choice is kept in `~/.config/green-code/auto-approve`.
 - The model can reach everything your user account can, not only the folder you start it in: other folders, other drives that are mounted (in WSL that includes the Windows drives under `/mnt`), and `.env` files. The configs allow that in every way of starting it, so an agent that is attached to `green-code serve` is not stopped by a question nobody answers. To fence it in, change the `permission` block in `opencode.json`.
 - If you are not signed in and Ollama is not running, it says `Not signed in` and stops. If the model name is not in `ollama list`, OpenCode still opens and the first message fails.
 - `limit.context` has to match the context the Ollama model really runs with. If the model's is smaller, Ollama drops the oldest part of the conversation without saying so.

@@ -46,6 +46,11 @@ green-code: a coding helper that runs in your terminal.
   green-code models               list the models you can use
   green-code import               bring in the skills, commands and MCP servers
                                   of the Claude Code on this computer
+  green-code settings             show the settings
+  green-code settings auto-approve on|off
+                                  on: the model edits files and runs commands
+                                  without asking. That is what you get when
+                                  nothing is set. off: it asks first
   green-code help                 show this text
 
 For a program or another agent that drives green-code:
@@ -420,11 +425,43 @@ find_agent() {
     export GREEN_CODE_AGENT="$agent"
 }
 
+settings_command() {
+    local choice=
+    if [[ $# -eq 0 ]]; then
+        [[ ! -r $settings/auto-approve ]] || read -r choice < "$settings/auto-approve" || true
+        [[ $choice == off ]] || choice=on
+        printf 'auto-approve  %s\n' "$choice"
+        return 0
+    fi
+    [[ $1 == auto-approve ]] || die 'There is no such setting. The only setting is auto-approve.'
+    if [[ $# -ne 2 ]] || [[ $2 != on && $2 != off ]]; then
+        die 'Use it like this: green-code settings auto-approve on' 'It can be on or off.'
+    fi
+    mkdir -p -- "$settings"
+    chmod 700 "$settings"
+    printf '%s\n' "$2" | save auto-approve
+    if [[ $2 == on ]]; then
+        printf '%s\n' 'auto-approve is on. The model edits files and runs commands without asking.'
+    else
+        printf '%s\n' 'auto-approve is off. The model asks before it edits a file, runs a command,' \
+            'fetches a web page or touches a file outside the folder.' \
+            'Where there is no screen to ask on, such as green-code run, the answer is no.'
+    fi
+}
+
 launch() {
+    local auto=--auto choice=
     # exec skips the EXIT trap.
     cleanup
     umask "$caller_umask"
     find_agent
+    # On unless the person turned it off with "green-code settings auto-approve off".
+    [[ ! -r $settings/auto-approve ]] || read -r choice < "$settings/auto-approve" || true
+    if [[ $choice == off ]]; then
+        auto=
+        # This goes on top of the config. With no screen to ask on, an ask is a no.
+        export OPENCODE_PERMISSION='{"edit": "ask", "bash": "ask", "webfetch": "ask", "external_directory": "ask"}'
+    fi
     # OpenCode's own installer puts it here and does not always add that to PATH.
     command -v opencode > /dev/null 2>&1 || PATH=$HOME/.opencode/bin:$PATH
     # The configs name the browser tools through this, so they work from any folder.
@@ -435,12 +472,12 @@ launch() {
     fi
     if [[ ${1:-} == run ]]; then
         shift
-        exec opencode run --auto "$@"
+        exec opencode run ${auto:+"$auto"} "$@"
     fi
     if [[ $# -gt 0 && $1 != -* && ! -d $1 ]]; then
         exec opencode "$@"
     fi
-    exec opencode --auto "$@"
+    exec opencode ${auto:+"$auto"} "$@"
 }
 
 import_claude() {
@@ -499,6 +536,10 @@ main() {
         import)
             shift
             import_claude "$@"
+            ;;
+        settings)
+            shift
+            settings_command "$@"
             ;;
         *)
             if signed_in; then
