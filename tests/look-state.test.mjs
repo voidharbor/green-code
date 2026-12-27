@@ -34,6 +34,14 @@ test("bundled looks have matching themes, default characters and explicit overri
   }
 })
 
+test("the green looks show plain text in their green and what stands out in another colour", () => {
+  for (const file of ["../phosphor.json", "../looks/matrix-green.json"]) {
+    const { theme } = JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8"))
+    for (const key of ["text", "markdownText", "markdownCodeBlock", "syntaxVariable"]) assert.equal(theme[key], theme.primary, file + " " + key)
+    for (const key of ["markdownHeading", "markdownStrong", "markdownCode", "syntaxKeyword"]) assert.notEqual(theme[key], theme.primary, file + " " + key)
+  }
+})
+
 test("the brain fits the terminal and both drawing modes keep fixed widths", () => {
   const art = JSON.parse(readFileSync(new URL("../looks/brain.json", import.meta.url), "utf8"))
   assert.equal(brainWidth(80, 50), 0)
