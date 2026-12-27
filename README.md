@@ -12,6 +12,22 @@ You can also run it on a Mac or a Linux computer that has no models of its own. 
 
 You need the server address, a username and an invite code from the person who runs the server.
 
+Paste one line into Terminal, with your address at the end:
+
+```
+curl -fsSL https://raw.githubusercontent.com/voidharbor/green-code/main/install.sh | bash -s -- https://THE-ADDRESS
+```
+
+It installs OpenCode 1.18.34 if you have none, puts green-code in `~/green-code`, adds the `green-code` command and goes straight on to the sign-in. Type the username, then the invite code where it asks for the password. Nothing shows while you type the code. It then asks you to choose your own password, 10 to 200 characters, typed twice. The invite code works once.
+
+If Claude Code is on the computer, it finishes with `green-code import`, see "Bring in your Claude Code setup" below.
+
+When it is done, open a new terminal window, go to the folder you want to work in and type `green-code`.
+
+On a Mac that has never used developer tools, the line first opens Apple's window to install its command line tools. Click Install, wait, and paste the line again. To update green-code later, paste the same line again, or run `git -C ~/green-code pull`.
+
+### The same by hand
+
 1. Install OpenCode with its official installer. Ask for version 1.18.34: without a version the installer now fetches a newer OpenCode that green-code is not written for.
 
    ```
@@ -25,8 +41,6 @@ You need the server address, a username and an invite code from the person who r
    mkdir -p ~/.local/bin
    ln -s ~/green-code/green-code ~/.local/bin/green-code
    ```
-
-   The repo is private, so the clone asks for a GitHub login that has access to it. On a Mac, the first `git` command may offer to install Apple's command line tools. Accept, then run it again.
 
 3. Put `~/.local/bin` on your PATH if it is not there yet. On a Mac:
 
@@ -46,7 +60,6 @@ You need the server address, a username and an invite code from the person who r
 
 5. Go to the folder you want to work in and type `green-code`.
 
-`install.sh` does steps 1 to 4 in one go. From a copy of this repo: `bash install.sh https://THE-ADDRESS`. It is safe to run again, and then it updates green-code.
 
 Type `/models` inside the screen to switch models. `green-code models` fetches the current list from the server and prints it. The server sends only the names of the models and their context sizes. The launcher checks them and writes the OpenCode config itself, so the server cannot add plugins or commands to it.
 
@@ -86,8 +99,6 @@ git clone https://github.com/voidharbor/green-code.git ~/green-code
 mkdir -p ~/.local/bin
 ln -s ~/green-code/green-code ~/.local/bin/green-code
 ```
-
-The repo is private, so the clone asks for a GitHub login. `gh repo clone voidharbor/green-code ~/green-code` works too.
 
 Make sure `~/.local/bin` is on your PATH.
 
