@@ -21,6 +21,9 @@
       "timeout": 120000
     }
   },
+  "enabled_providers": [
+    "ollama"
+  ],
   "model": "ollama/qwen4-2bit",
   "provider": {
     "ollama": {

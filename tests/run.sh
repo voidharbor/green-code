@@ -79,6 +79,7 @@ print(json.dumps({
     "permission": {"external_directory": "allow", "read": "allow"},
     "mcp": {"chrome": {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"],
                        "enabled": False, "timeout": 120000}},
+    "enabled_providers": ["deepthought"],
     "model": "deepthought/" + default,
     "provider": {"deepthought": {
         "name": "Deep Thought",
@@ -579,7 +580,8 @@ same 'full screen: is told where the notes are' "attached: $notes" "$(seen_attac
 leaves 'full screen in a folder' screen "$box/project"
 leaves 'attach' attach attach http://127.0.0.1:4096
 same 'attach: is not told about the notes' 'attached: none' "$(seen_attached)"
-for words in serve acp models 'session list' 'run --help' 'attach -h' --help help settings whoami logout 'import --dry-run'; do
+for words in serve acp models 'session list' 'run --help' 'attach -h' --help help settings whoami logout 'import --dry-run' \
+    --version -v 'run --version'; do
     rm -rf "$notes"
     # shellcheck disable=SC2086
     look '' $words
