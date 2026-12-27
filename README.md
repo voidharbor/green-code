@@ -218,7 +218,7 @@ green-code run "Add a --json flag to report.py and a test for it"
 | `auto` | The model decides how long to think. This is also what happens when you pick nothing. |
 | `fast` | No thinking. The answer starts at once. Good for small edits and quick questions, worse on a hard problem. |
 
-These models have no steps in between. Asked for low or high effort, they think the same amount.
+These models have no dependable step in between, which is why there are only two. Measured on `qwen4-2bit`: asked for `minimal` it does exactly what it does for `low`; `low` thinks a little less than `high` on some problems and the same on others; sending nothing, which is `auto`, is the same as `high`. `medium` and every name above `high` end in a server error.
 
 `green-code run --variant fast "..."` does the same for a single request.
 
