@@ -40,6 +40,7 @@ cat > "$box/bin/opencode" <<'EOF'
     echo "tui: ${OPENCODE_TUI_CONFIG-none}"
     echo "home: ${GREEN_CODE_HOME-none}"
     echo "kit: ${OPENCODE_CONFIG_DIR-none}"
+    echo "agent: ${GREEN_CODE_AGENT-none}"
     echo "umask: $(umask)"
 } > "$OPENCODE_RECORD"
 EOF
@@ -63,7 +64,8 @@ print(json.dumps({
     "provider": {"deepthought": {
         "name": "Deep Thought",
         "npm": "@ai-sdk/openai-compatible",
-        "options": {"baseURL": server + "/v1", "apiKey": "{env:GREEN_CODE_TOKEN}"},
+        "options": {"baseURL": server + "/v1", "apiKey": "{env:GREEN_CODE_TOKEN}",
+                    "headers": {"X-Green-Code-Agent": "{env:GREEN_CODE_AGENT}"}},
         "models": {name: {"name": name, "tool_call": True, "reasoning": True, "temperature": True,
                           "limit": {"context": int(context), "output": 8192},
                           "variants": {"auto": {}, "fast": {"reasoningEffort": "none"}}}
@@ -157,6 +159,7 @@ for word in help -h --help; do
     has "$word: effort" 'Ctrl+T switches the effort' "$out"
     has "$word: for agents" 'green-code run --format json "TASK"' "$out"
     has "$word: hand-off note" 'starts with the line HAND-OFF' "$out"
+    has "$word: standard input" 'Add < /dev/null unless you pipe text in' "$out"
     not_started "$word: opencode stays closed"
 done
 
@@ -167,6 +170,7 @@ config: $repo/opencode.json
 tui: $repo/tui.json
 home: $repo
 kit: none
+agent: program
 umask: $(umask)"
 launch ''
 same 'start' "args: [--auto]
@@ -174,6 +178,20 @@ $local_env" "$(recorded)"
 launch '' run 'fix the test' --model x
 same 'run' "args: [run] [--auto] [fix the test] [--model] [x]
 $local_env" "$(recorded)"
+
+echo 'Who started it'
+# agent_seen [NAME=VALUE ...]: the name the launcher passes on when started that way.
+agent_seen() {
+    rm -f "$record"
+    (cd "$box/project" && in_box "$@" "$shell" "$launcher" run x < /dev/null > /dev/null 2>&1)
+    recorded | sed -n 's/^agent: //p'
+}
+same 'no hint and no terminal' 'program' "$(agent_seen)"
+same 'a coding agent that marks what it starts' 'claude-code' "$(agent_seen AI_AGENT=claude-code_2-1-358_agent)"
+same 'a name the caller set wins' 'codex' "$(agent_seen AI_AGENT=claude-code_2-1-358_agent GREEN_CODE_AGENT=Codex)"
+same 'only letters, digits, dot, dash' 'ab.c-dx' "$(agent_seen GREEN_CODE_AGENT='A b"./c-d: {x}*')"
+same 'at most 32 characters' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "$(agent_seen GREEN_CODE_AGENT=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"
+same 'a name with nothing usable in it' 'program' "$(agent_seen GREEN_CODE_AGENT='!!!')"
 launch '' "$box/project"
 same 'folder' "args: [--auto] [$box/project]
 $local_env" "$(recorded)"
@@ -294,6 +312,7 @@ config: $settings/opencode.json
 tui: $settings/tui.json
 home: $repo
 kit: none
+agent: program
 umask: $(umask)"
 launch ''
 same 'start' "args: [--auto]
@@ -471,6 +490,7 @@ assert config["formatter"] == {}, config.get("formatter")
 # Without these two, a start without --auto, such as "green-code serve", stops at
 # every file outside the project folder and at every .env file.
 assert config["permission"] == {"external_directory": "allow", "read": "allow"}, config.get("permission")
+assert config["provider"]["ollama"]["options"]["headers"] == {"X-Green-Code-Agent": "{env:GREEN_CODE_AGENT}"}
 rules = open(repo + "/rules.md").read()
 lines = [line.strip() for line in rules.splitlines()]
 start = lines.index("HAND-OFF")
