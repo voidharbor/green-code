@@ -190,9 +190,9 @@ green-code run "Add a --json flag to report.py and a test for it"
 - Give it one task with a clear end. The models hold 32,000 to 65,000 tokens, so a task that needs many large files read at once does not fit.
 - It edits files and runs commands without asking. Commit your work first, and read the diff when it is done.
 
-## Effort: Ctrl+T
+## Effort: /effort or Ctrl+T
 
-Ctrl+T switches how much the model thinks before it answers. The name shows next to the model.
+`/effort` opens a list of how much the model thinks before it answers, and Ctrl+T goes to the next one without the list. The name shows next to the model.
 
 | Effort | What it does |
 |---|---|

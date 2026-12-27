@@ -6,7 +6,8 @@ import type { TuiPluginApi, TuiPluginModule } from "@opencode-ai/plugin/tui"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createRoot, createSignal, For, Index, onCleanup, Show, untrack } from "solid-js"
 import {
-  clean, fit, hintRow, lastUsage, move, nameRoom, nextValue, parseAutoApprove, stepsTo, valueColumn, visible, windowOf,
+  clean, effortChoices, fit, hintRow, lastUsage, move, nameRoom, nextValue, parseAutoApprove, stepsTo, valueColumn, visible,
+  windowOf,
 } from "./config-state.mjs"
 import { shortPath } from "./look-state.mjs"
 
@@ -132,6 +133,38 @@ function openMenu(api: TuiPluginApi, state: State) {
   api.ui.dialog.replace(() => <Menu api={api} state={state} />)
 }
 
+// The program only has a key that goes on to the next effort, so a pick becomes that many steps.
+function setEffort(api: TuiPluginApi, list: string[], from: string | undefined, to: string) {
+  for (let step = stepsTo(list, from, to); step > 0; step--) api.keymap.dispatchCommand("variant.cycle")
+}
+
+// /effort: what Ctrl+T steps through, as a list to pick from.
+function openEffort(api: TuiPluginApi) {
+  const picked = readPrompt(api)
+  const model = api.state.provider.find((entry) => entry.id === picked?.providerID)?.models[picked!.modelID]
+  const choices = effortChoices(model?.variants, picked?.variant)
+  if (!picked?.agent) {
+    api.ui.toast({ variant: "info", message: "The effort is picked where you type. Open a chat and try /effort again." })
+    return
+  }
+  if (!choices) {
+    api.ui.toast({ variant: "info", message: `${clean(picked.name)} has only one effort.` })
+    return
+  }
+  api.ui.dialog.replace(() => (
+    <api.ui.DialogSelect
+      title="Effort"
+      current={choices.current}
+      options={choices.values.map((value, at) => ({ title: value, value, description: choices.notes[at] }))}
+      onSelect={(option) => {
+        setEffort(api, choices.list, picked.variant, option.value)
+        api.ui.dialog.clear()
+        api.ui.toast({ variant: "info", message: `Effort: ${option.value}` })
+      }}
+    />
+  ))
+}
+
 // Runs one of the program's own commands. Most of them open a list or close every dialog when
 // they are done. Either way the menu comes back, on the same row.
 function runAndReturn(api: TuiPluginApi, state: State, command: string) {
@@ -213,18 +246,14 @@ function createRows(api: TuiPluginApi, state: State, prompt: () => Prompt | unde
   const effort = (): Row[] => {
     const picked = prompt()
     const model = api.state.provider.find((entry) => entry.id === picked?.providerID)?.models[picked!.modelID]
-    const list = Object.keys(model?.variants ?? {})
+    const choices = effortChoices(model?.variants, picked?.variant)
     // Without a prompt box on the screen the picked effort is not known.
-    if (!picked?.agent || list.length === 0) return []
-    // With nothing picked the model decides, which is what "auto" asks for.
-    const nothing = list.includes("auto") ? "auto" : "default"
+    if (!picked?.agent || !choices) return []
     return [{
       name: "Effort",
-      value: picked.variant ?? nothing,
-      values: list.includes("auto") ? list : [nothing, ...list],
-      set: (value) => {
-        for (let step = stepsTo(list, picked.variant, value); step > 0; step--) api.keymap.dispatchCommand("variant.cycle")
-      },
+      value: choices.current,
+      values: choices.values,
+      set: (value) => setEffort(api, choices.list, picked.variant, value),
     }]
   }
 
@@ -639,6 +668,14 @@ export default {
           state.reset()
           openMenu(api, state)
         },
+      }, {
+        namespace: "palette",
+        name: "green-code.effort",
+        title: "Effort",
+        desc: "How much the model thinks before it answers",
+        category: "green-code",
+        slashName: "effort",
+        run: () => openEffort(api),
       }],
     })
   },

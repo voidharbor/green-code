@@ -70,9 +70,9 @@ files, its last message ends with a note that starts with the line HAND-OFF and
 lists Changed, Verified, Not done and Next.
 
 Inside green-code, /chrome turns the browser tools on and off, and /mcps does
-the same for every other MCP server. Ctrl+T switches the effort: fast answers
-without thinking first, auto lets the model decide. Auto is what you get when
-you pick nothing.
+the same for every other MCP server. /effort or Ctrl+T switches the effort: fast
+answers without thinking first, auto lets the model decide. Auto is what you get
+when you pick nothing.
 
 Everything else is passed straight to the engine underneath: run, --format json, -c,
 --session and --attach work as usual. Those engine commands take --help, for example:

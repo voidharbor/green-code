@@ -75,6 +75,27 @@ export function hintRow(pieces, max) {
   return fit(shown.join(" · "), max)
 }
 
+const effortNotes = {
+  auto: "The model decides how long to think",
+  fast: "No thinking first, the answer starts at once",
+  default: "The model's own setting",
+}
+
+// What a model offers as effort, for /effort and for the Effort row. With nothing picked the
+// model decides, which is what "auto" asks for, so only a model without "auto" needs a word for it.
+export function effortChoices(variants, picked) {
+  const list = Object.keys(variants ?? {})
+  if (list.length === 0) return
+  const nothing = list.includes("auto") ? "auto" : "default"
+  const values = list.includes("auto") ? list : [nothing, ...list]
+  return {
+    list,
+    values,
+    current: list.includes(picked) ? picked : nothing,
+    notes: values.map((value) => effortNotes[value] ?? ""),
+  }
+}
+
 // The program's key for the effort goes through the list, then to "nothing picked", then round.
 export function stepsTo(list, current, wanted) {
   const size = list.length + 1

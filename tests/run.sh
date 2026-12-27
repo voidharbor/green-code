@@ -179,7 +179,7 @@ for word in help -h --help; do
 --session and --attach work as usual. Those engine commands take --help, for example:
 green-code run --help' "$out"
     lacks "$word: does not name OpenCode" 'OpenCode' "$out"
-    has "$word: effort" 'Ctrl+T switches the effort' "$out"
+    has "$word: effort" '/effort or Ctrl+T switches the effort' "$out"
     has "$word: for agents" 'green-code run --format json "TASK"' "$out"
     has "$word: hand-off note" 'starts with the line HAND-OFF' "$out"
     has "$word: standard input" 'some-command | green-code run --stdin "explain this"' "$out"

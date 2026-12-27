@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
   clean,
+  effortChoices,
   fit,
   hintRow,
   lastUsage,
@@ -143,6 +144,31 @@ test("hintRow drops keys from the front, so the way out and the note stay", () =
   assert.equal(hintRow([...pieces, "from the next start"], 40), "esc to go back · from the next start")
   assert.equal(hintRow(pieces, 9), "esc to g…")
   assert.equal(hintRow([], 9), "")
+})
+
+test("effortChoices offers what the model has, and auto stands for nothing picked", () => {
+  const variants = { auto: {}, fast: { reasoningEffort: "none" } }
+  assert.deepEqual(effortChoices(variants, undefined), {
+    list: ["auto", "fast"],
+    values: ["auto", "fast"],
+    current: "auto",
+    notes: ["The model decides how long to think", "No thinking first, the answer starts at once"],
+  })
+  assert.equal(effortChoices(variants, "fast").current, "fast")
+})
+
+test("effortChoices adds a word for nothing picked when the model has no auto", () => {
+  const choices = effortChoices({ low: {}, high: {} }, undefined)
+  assert.deepEqual(choices.values, ["default", "low", "high"])
+  assert.deepEqual(choices.list, ["low", "high"])
+  assert.equal(choices.current, "default")
+  assert.deepEqual(choices.notes, ["The model's own setting", "", ""])
+  assert.equal(effortChoices({ low: {}, high: {} }, "high").current, "high")
+})
+
+test("effortChoices has nothing for a model with one effort", () => {
+  assert.equal(effortChoices({}, undefined), undefined)
+  assert.equal(effortChoices(undefined, "fast"), undefined)
 })
 
 test("stepsTo counts the presses of a key that goes through a list and then to nothing", () => {
