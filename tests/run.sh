@@ -751,6 +751,17 @@ same 'a thinking block before the code line is ignored' '0 PROJECT CHECK: 1 of 1
 chat '[{"text":"The code is {code} I think\nNONE"},{"text":"CODE: {code} and more\nNONE"}]'
 launch '' check
 has 'a code buried in a sentence does not count' 'PROJECT CHECK: INCOMPLETE, 0 of 1 parts read' "$out"
+# A file line can hold escape sequences. They must not reach the terminal through a quote.
+printf 'color = \033]0;owned\007\033[2J end of the line\n' > "$project/tinted"
+chat '[{"text":"CODE: {code}\nFILE: tinted\nQUOTE: color = \u001b]0;owned\u0007\u001b[2J end of the line\nWHY: sets the window title"}, {"text":"KEEP: 1"}]'
+launch '' check
+same 'a quoted line is printed without its control characters' '0 PROJECT CHECK: 1 of 1 parts read, 1 line found
+tinted:1: color = ]0;owned[2J end of the line
+  why: sets the window title' "$rc $out"
+chat '[{"text":"CODE: {code}\nFILE: tinted\nQUOTE: color = \u001b]0;owned\u0007\u001b[2J end of the line\nWHY: sets the window title"}, {"text":"KEEP: 1"}]'
+launch '' check --json
+has 'JSON keeps the quote as it is in the file, escaped' 'color = \u001b]0;owned\u0007\u001b[2J end of the line' "$out"
+rm "$project/tinted"
 
 # Look at the process list while the server has the token and is waiting to answer.
 chat '[]'

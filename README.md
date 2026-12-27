@@ -159,7 +159,7 @@ The check sends each part of the project and the change to your model. **When si
 
 It checks each quote against the files and prints up to three lines with reasons. `--json` includes every verified line, which ones were kept, skipped files and coverage. A check can miss things. It checks at most four packets of 6,000 characters each.
 
-`--estimate` gives the part count and rough time without contacting the model. Use `--max-seconds N` to stop starting new parts after N seconds, `--model NAME` to choose a model and `--part-tokens N` to change the part size (2,000 to 60,000). Exit codes are 0 for complete, 3 for incomplete, 2 for wrong usage and 1 if the check could not run.
+`--estimate` gives the part count and rough time without contacting the model. A check asks the model once for every part, one after another, and the model answers one request at a time, so a large project keeps it busy for everybody: a program should run `--estimate` first. Use `--max-seconds N` to stop starting new parts after N seconds, `--model NAME` to choose a model and `--part-tokens N` to change the part size (2,000 to 60,000). Exit codes are 0 for complete, 3 for incomplete, 2 for wrong usage and 1 if the check could not run.
 
 ## Rules the model follows
 

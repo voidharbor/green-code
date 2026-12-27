@@ -94,7 +94,8 @@ def configuration(settings, app, model):
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise Problem("Could not read the model list. Run: green-code models")
 
-    headers = {"Content-Type": "application/json", "X-Green-Code-Agent": os.environ.get("GREEN_CODE_AGENT") or "program"}
+    agent = re.sub(r"[^a-z0-9._-]", "", (os.environ.get("GREEN_CODE_AGENT") or "").lower())[:32]
+    headers = {"Content-Type": "application/json", "X-Green-Code-Agent": agent or "program"}
     if signed_in:
         try:
             server = (settings / "server").read_text(encoding="utf-8").splitlines()[0].strip()
@@ -521,6 +522,11 @@ def after_code(text, code):
     return rest if match and match[1].lower() == code else None
 
 
+def plain(text):
+    """Text that is safe to print on a terminal. A quoted file line may hold escape sequences."""
+    return CONTROLS.sub("", text.replace("\t", " "))
+
+
 def unquote(value):
     value = value.strip()
     while len(value) > 1 and value[0] in "'\"`" and value[-1] == value[0]:
@@ -694,7 +700,7 @@ def show(result, kept, estimate):
     if not result["thinking"]:
         print("This model answered without thinking. It will miss most conflicts.")
     for note in kept:
-        print(f"{note['file']}:{note['line']}: {note['quote']}")
+        print(f"{note['file']}:{note['line']}: {plain(note['quote'])}")
         print(f"  why: {note['why']}")
 
 
@@ -728,7 +734,7 @@ def main(settings, app, words):
     if "--json" in words:
         print(json.dumps(result))
     elif "error" in result:
-        print(result["error"], file=sys.stderr)
+        print("\n".join(plain(line) for line in result["error"].split("\n")), file=sys.stderr)
     else:
         show(result, kept, args.estimate)
     return status
