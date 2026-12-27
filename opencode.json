@@ -3,6 +3,10 @@
   "plugin": [
     "./local-sampling.mjs"
   ],
+  "instructions": [
+    "{env:GREEN_CODE_HOME}/rules.md"
+  ],
+  "formatter": {},
   "mcp": {
     "chrome": {
       "type": "local",

@@ -80,6 +80,8 @@ It runs with `--auto` here too: the model edits files and runs commands on your 
 | `follow-edits.tsx`, `latest-edit.mjs` | The "Latest edit" panel. In a wide terminal it sits in the sidebar and shows the last diff, up to 48 lines. At 120 columns or less it is a two line strip at the bottom. |
 | `chrome-toggle.mjs`, `browser-mcp` | `/chrome`: the switch inside the screen, and the script that starts the browser tools. |
 | `claude-import.py` | `green-code import`. Needs Python 3. |
+| `rules.md` | What the model is told in every chat: how to write the code and how to hand the work over. See "Rules the model follows". |
+| `AGENTS.md` | For a coding agent that changes green-code itself: how to test and what not to break. |
 | `local-sampling.mjs` | Sends temperature 0.7 and top_p 0.8 with every request to the Ollama models, on this machine or on the server. Ollama's OpenAI-compatible endpoint needs them on each request. |
 | `install.sh` | Sets up OpenCode 1.18.34, green-code and the `green-code` command on a Mac or Linux computer, then starts the sign-in. |
 | `tests/` | `bash tests/run.sh` checks the launcher against a fake server. It needs Python 3. |
@@ -136,6 +138,53 @@ green-code help                  list the commands
 ```
 
 If you are signed in to a server, it uses the server. If not, it uses Ollama on this machine. To go back to Ollama on this machine, run `green-code logout`.
+
+## Rules the model follows
+
+`rules.md` is loaded into every chat, on the machine with Ollama and when you are signed in to a server. It tells the model to:
+
+- read the files it will change and follow the style that is already there
+- make the smallest change that does the task, with no dead code and no placeholders
+- run the formatter, linter and tests the project has, and never report a check it did not run
+- remove what it made only for testing
+- keep what the next person or agent needs in files, not in the chat
+- end every task that changed files with a hand-off note
+
+The note always has this shape:
+
+```
+HAND-OFF
+Changed:
+- path/to/file: what changed, in one line
+Verified:
+- the command it ran: what it printed or returned
+Not done:
+- what is left or was skipped, and why
+Next:
+- the one step to take next
+```
+
+Edit `rules.md` to change the rules. A project's own `AGENTS.md` is loaded too, and the rules tell the model to follow it where the two differ.
+
+The configs also switch on OpenCode's formatters. After the model writes or edits a file, OpenCode runs the formatter for that kind of file if it is installed and the project uses it. `gofmt`, `rustfmt` and `shfmt` need only the command. `ruff` needs a Ruff config in the project. `prettier` needs to be a dependency in `package.json`. A kind of file with no formatter on the computer stays as the model wrote it.
+
+These are instructions to a model, not a guarantee. Read the diff.
+
+## Use it from another agent
+
+A coding agent such as Claude Code or Codex can give green-code a task and read the result:
+
+```
+cd ~/some/project
+green-code run "Add a --json flag to report.py and a test for it" < /dev/null
+```
+
+- It works in the current folder, runs until the task is done and prints the model's messages. The last message ends with the hand-off note above. Search the output for the line `HAND-OFF`.
+- Close standard input with `< /dev/null` unless you pipe text in. Text on standard input is added to the task, and an input that stays open and sends nothing makes green-code wait for it.
+- `green-code run --format json "..."` prints JSON events instead of text.
+- `green-code run -c "..."` goes on in the last session. `-s ID` goes on in a given one.
+- Give it one task with a clear end. The models hold 32,000 to 65,000 tokens, so a task that needs many large files read at once does not fit.
+- It edits files and runs commands without asking. Commit your work first, and read the diff when it is done.
 
 ## Effort: Ctrl+T
 

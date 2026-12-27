@@ -1,0 +1,29 @@
+# green-code
+
+A bash launcher and a set of config files for OpenCode 1.18.34. It runs local models, on the machine that has Ollama or through a sign-in server. `README.md` explains every file.
+
+## Check a change
+
+```
+bash tests/run.sh
+```
+
+It needs Python 3 and ends with the number of checks that passed and failed. All of them must pass.
+
+`green-code` and `install.sh` must also run on bash 3.2, the version macOS ships. To check that, point the tests at a bash 3.2:
+
+```
+TEST_BASH=/path/to/bash-3.2 bash tests/run.sh
+```
+
+## Rules for this repo
+
+- `green-code` and `install.sh` use bash 3.2 only: no associative arrays, no `${var,,}`, no `mapfile`, no `read -t 0`.
+- The server is not trusted with code. It sends a plain list of model names and context sizes. `make_config` in `green-code` checks the list and writes the OpenCode config itself. Never save a config, plugin, command or instruction text that came from the server.
+- Three things hold the same config and change together: `make_config` in `green-code` (signed in), the `config()` helper at the top of `tests/run.sh`, and `opencode.json` (the machine that runs Ollama).
+- Secrets never go on a command line. The launcher hands them to curl through files in a private work folder.
+- Sentences the launcher prints are pinned by `tests/run.sh` and read by programs as well as people. Change the test in the same commit.
+- Other agents start `green-code run` and read what it prints. Nothing decorative goes to its output, and nothing may slow its start.
+- `rules.md` is read by the model in every chat. Keep it short: each line costs context on a small model.
+- The repo is public. No server addresses, names of people, personal paths or business details in any file or commit message.
+- Commits: one line that says what changed. Stage files by name.

@@ -54,6 +54,8 @@ server, default, models = sys.argv[1], sys.argv[2], sys.argv[3:]
 print(json.dumps({
     "$schema": "https://opencode.ai/config.json",
     "plugin": ["./local-sampling.mjs"],
+    "instructions": ["{env:GREEN_CODE_HOME}/rules.md"],
+    "formatter": {},
     "mcp": {"chrome": {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"],
                        "enabled": False, "timeout": 120000}},
     "model": "deepthought/" + default,
@@ -152,6 +154,8 @@ for word in help -h --help; do
     has "$word: usage" 'green-code login [SERVER-URL]' "$out"
     has "$word: mentions OpenCode" 'Everything else goes straight to OpenCode' "$out"
     has "$word: effort" 'Ctrl+T switches the effort' "$out"
+    has "$word: for agents" 'green-code run --format json "TASK"' "$out"
+    has "$word: hand-off note" 'starts with the line HAND-OFF' "$out"
     not_started "$word: opencode stays closed"
 done
 
@@ -455,6 +459,24 @@ for name, model in config["provider"]["ollama"]["models"].items():
     assert model["variants"] == {"auto": {}, "fast": {"reasoningEffort": "none"}}, name
 PYTHON
 same 'the local config holds the browser tools, switched off, and both efforts' 0 "$?"
+
+echo 'The rules for the model'
+python3 - "$repo" <<'PYTHON'
+import json, sys
+repo = sys.argv[1]
+config = json.load(open(repo + "/opencode.json"))
+assert config["instructions"] == ["{env:GREEN_CODE_HOME}/rules.md"], config.get("instructions")
+assert config["formatter"] == {}, config.get("formatter")
+rules = open(repo + "/rules.md").read()
+lines = [line.strip() for line in rules.splitlines()]
+start = lines.index("HAND-OFF")
+assert lines[start + 1] == "Changed:", lines[start + 1]
+place = start
+for part in ("Verified:", "Not done:", "Next:"):
+    assert lines.index(part) > place, part
+    place = lines.index(part)
+PYTHON
+same 'the local config loads rules.md and turns the formatters on, and the rules hold the hand-off note' 0 "$?"
 
 echo 'The installer'
 # A copy of the repo as it is on disk now, so the installer has something to clone.

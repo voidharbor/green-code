@@ -48,6 +48,16 @@ green-code: a coding helper that runs in your terminal.
                                   of the Claude Code on this computer
   green-code help                 show this text
 
+For a program or another agent that drives green-code:
+
+  green-code run "TASK"                  one task in the current folder, then exit
+  green-code run --format json "TASK"    the same, as JSON events
+  green-code run -c "MORE"               go on in the last session
+
+The model follows rules.md in the green-code folder. After a task that changed
+files, its last message ends with a note that starts with the line HAND-OFF and
+lists Changed, Verified, Not done and Next.
+
 Inside green-code, /chrome turns the browser tools on and off, and /mcps does
 the same for every other MCP server. Ctrl+T switches the effort: fast answers
 without thinking first, auto lets the model decide. Auto is what you get when
@@ -164,6 +174,7 @@ load_sign_in() {
 # Turns the list of models in $work/reply into an OpenCode config on standard output,
 # or fails if anything in the list is not as expected. The config is written here and
 # not by the server, because its plugin list decides what code runs on this computer.
+# rules.md is read from this folder for the same reason: it steers the model.
 make_config() {
     local name='[A-Za-z0-9._:-]{1,64}'
     local default_form="^default ($name)$" model_form="^($name) ([0-9]{1,9})$"
@@ -194,7 +205,7 @@ make_config() {
     [[ -n $first ]] || return 1
     [[ $names == *" $default "* ]] || default=$first
     # shellcheck disable=SC2016
-    printf '{"$schema": "https://opencode.ai/config.json", "plugin": ["./local-sampling.mjs"], "mcp": {"chrome": {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"], "enabled": false, "timeout": 120000}}, "model": "deepthought/%s", "provider": {"deepthought": {"name": "Deep Thought", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "%s/v1", "apiKey": "{env:GREEN_CODE_TOKEN}"}, "models": {%s}}}}\n' \
+    printf '{"$schema": "https://opencode.ai/config.json", "plugin": ["./local-sampling.mjs"], "instructions": ["{env:GREEN_CODE_HOME}/rules.md"], "formatter": {}, "mcp": {"chrome": {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"], "enabled": false, "timeout": 120000}}, "model": "deepthought/%s", "provider": {"deepthought": {"name": "Deep Thought", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "%s/v1", "apiKey": "{env:GREEN_CODE_TOKEN}"}, "models": {%s}}}}\n' \
         "$default" "$server" "$models"
 }
 
