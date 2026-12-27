@@ -401,7 +401,13 @@ whoami_command() {
 find_agent() {
     local lower=abcdefghijklmnopqrstuvwxyz upper=ABCDEFGHIJKLMNOPQRSTUVWXYZ
     local raw=${GREEN_CODE_AGENT:-} agent='' char before i
-    if [[ -n $raw ]]; then
+    if [[ -n ${OPENCODE:-} ]]; then
+        # A command of the engine's own model started this. The name it inherited is
+        # that of whoever started the engine, so this comes first. GREEN_CODE_HOME is
+        # inherited too: launch() sets it only after this.
+        raw=opencode
+        [[ -z ${GREEN_CODE_HOME:-} ]] || raw=green-code
+    elif [[ -n $raw ]]; then
         :
     elif [[ -n ${CODEX_THREAD_ID:-} ]]; then
         # Before Claude Code's mark: a Codex that Claude Code started carries both.

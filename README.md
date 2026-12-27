@@ -185,7 +185,7 @@ green-code run "Add a --json flag to report.py and a test for it" < /dev/null
 - Close standard input with `< /dev/null` unless you pipe text in. Text on standard input is added to the task, and an input that stays open and sends nothing makes green-code wait for it.
 - `green-code run --format json "..."` prints JSON events instead of text.
 - `green-code run -c "..."` goes on in the last session. `-s ID` goes on in a given one.
-- The launcher tells the model server who started it, in the header `X-Green-Code-Agent`: the name in `GREEN_CODE_AGENT` if you set one, `codex`, `gemini` or `claude-code` when one of those started it, otherwise `person` or `program`. It is a label for the server's screens and log, not a permission.
+- The launcher tells the model server who started it, in the header `X-Green-Code-Agent`: the name in `GREEN_CODE_AGENT` if you set one, `codex`, `gemini` or `claude-code` when one of those started it, `green-code` when its own model did, otherwise `person` or `program`. It is a label for the server's screens and log, not a permission.
 - Give it one task with a clear end. The models hold 32,000 to 65,000 tokens, so a task that needs many large files read at once does not fit.
 - It edits files and runs commands without asking. Commit your work first, and read the diff when it is done.
 

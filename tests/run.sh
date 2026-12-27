@@ -205,6 +205,8 @@ same 'a name the caller set wins' 'my-bot' "$(agent_seen AI_AGENT=claude-code_2-
 same 'Codex marks what it starts' 'codex' "$(agent_seen CODEX_THREAD_ID=019b-thread)"
 same 'Codex started by Claude Code is Codex' 'codex' "$(agent_seen AI_AGENT=claude-code_2-1-358_agent CODEX_THREAD_ID=019b-thread)"
 same 'Gemini marks what it starts' 'gemini' "$(agent_seen GEMINI_CLI=1)"
+same 'the model of green-code itself' 'green-code' "$(agent_seen OPENCODE=1 GREEN_CODE_HOME=/somewhere GREEN_CODE_AGENT=claude-code AI_AGENT=claude-code_2-1-358_agent)"
+same 'the model of a plain OpenCode' 'opencode' "$(agent_seen OPENCODE=1 AI_AGENT=claude-code_2-1-358_agent)"
 same 'only letters, digits, dot, dash' 'ab.c-dx' "$(agent_seen GREEN_CODE_AGENT='A b"./c-d: {x}*')"
 same 'at most 32 characters' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "$(agent_seen GREEN_CODE_AGENT=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"
 same 'a name with nothing usable in it' 'program' "$(agent_seen GREEN_CODE_AGENT='!!!')"
