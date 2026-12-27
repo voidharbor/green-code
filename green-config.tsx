@@ -183,11 +183,20 @@ function guardEffort(api: TuiPluginApi, state: State) {
       loaded: !chat || api.state.session.messages(chat).length > 0,
       time: performance.now(),
     })
-    if (answer === "back") setEffort(api, Object.keys(variantsOf(api, prompt) ?? {}), prompt.variant, "auto")
+    if (answer === "back" || answer === "none") {
+      setEffort(api, Object.keys(variantsOf(api, prompt) ?? {}), prompt.variant, "auto")
+    }
+    if (answer === "none") {
+      api.ui.toast({
+        variant: "info",
+        message: "ultracode is not available in this start. The effort is auto.",
+        duration: onMessageMs,
+      })
+    }
     if (answer === "tell") {
       api.ui.toast({
         variant: "warning",
-        message: "ultracode is on: your questions and the files it names go to Claude and use your plan.",
+        message: "ultracode is on: questions and the files they name go to Claude on your own account, with no limit.",
         duration: onMessageMs,
       })
     }

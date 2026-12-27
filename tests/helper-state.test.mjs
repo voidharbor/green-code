@@ -4,6 +4,7 @@ import {
   acceptFile,
   buildPrompt,
   cleanAnswer,
+  failsAfter,
   helperProgram,
   HELPERS,
   INSTRUCTION,
@@ -11,6 +12,8 @@ import {
   permissionNames,
   permitted,
   readyHelpers,
+  REMINDER,
+  reminderDue,
   sameQuestionKey,
   TOOL_ID,
 } from "../helper-state.mjs"
@@ -253,7 +256,7 @@ test("logLine never holds the question and never breaks into two lines", () => {
 
 test("the words for the model fit and name no helper", () => {
   assert.equal(TOOL_ID, "ask_stronger_model")
-  assert.equal(INSTRUCTION.length <= 700, true, String(INSTRUCTION.length))
+  assert.equal(INSTRUCTION.length <= 800, true, String(INSTRUCTION.length))
   assert.equal(INSTRUCTION.includes(TOOL_ID), true)
   // The names are only values of the tool's argument.
   assert.equal(/claude|codex|openai|anthropic/i.test(INSTRUCTION), false)
@@ -270,4 +273,26 @@ test("the helper starts exactly as in the real test", () => {
     ],
     env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1", CLAUDE_CODE_DISABLE_WORKFLOWS: "1" },
   })
+})
+
+test("failed commands are counted in a row", () => {
+  assert.equal(failsAfter(0, 1), 1)
+  assert.equal(failsAfter(1, 2), 2)
+  assert.equal(failsAfter(5, 0), 0)
+  // A command that was stopped has no status.
+  assert.equal(failsAfter(3, undefined), 3)
+  assert.equal(failsAfter(3, null), 3)
+})
+
+test("the reminder comes after 2 failed commands in a row and then after every 3 more", () => {
+  const due = []
+  for (let fails = 0; fails <= 12; fails++) if (reminderDue(fails)) due.push(fails)
+  assert.deepEqual(due, [2, 5, 8, 11])
+})
+
+test("the reminder names the tool and no helper", () => {
+  assert.equal(REMINDER.includes(TOOL_ID), true)
+  assert.equal(REMINDER.length <= 250, true, String(REMINDER.length))
+  assert.equal(/claude|codex|openai|anthropic/i.test(REMINDER), false)
+  assert.equal(/[\u2013\u2014]| -- /.test(REMINDER), false)
 })

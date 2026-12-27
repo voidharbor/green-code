@@ -233,7 +233,7 @@ With the effort `ultracode` the local model still does the work, and it can ask 
 
 It is not the ultracode of Claude Code, where many agents work on one task at the same time.
 
-**Who can use it.** A person at the keyboard: in the full screen with `/effort`, Ctrl+T or the Effort row of `/config`, or by typing `green-code run --variant ultracode "..."` in a terminal. When another agent, a program or green-code's own model starts such a run, it works without help and says so in one sentence on the error output. `serve`, `attach` and `run --attach` never have it.
+**Who can use it.** A person at the keyboard: in the full screen with `/effort`, Ctrl+T or the Effort row of `/config`, or by typing `green-code run --variant ultracode "..."` in a terminal. When another agent, a program or green-code's own model starts such a run, it works without help and says so in one sentence on the error output. `serve`, `attach` and `run --attach` never have it. The full screen offers it only when it is started plain, or with the options that pick a folder, a chat, a model or an agent. Started any other way, for example with `--prompt`, the option is not there. If `ultracode` was the effort last used, one line says that it is not available in this start.
 
 **What it needs.** It is only there when you are signed in to a server. On the machine that runs the models itself it is off in this version. Claude Code has to be installed on your computer. green-code does not check how it is signed in: if it is signed out, every question fails, and if its account is billed per use, the questions are billed. Without a server sign-in or without Claude Code, `/effort` and `/config` leave the option out, and Ctrl+T goes on to `auto`.
 
@@ -241,13 +241,11 @@ It is not the ultracode of Claude Code, where many agents work on one task at th
 
 **What Claude can do.** Answer, and nothing else. It runs in an empty folder with its tools switched off, so it cannot read your files, change them or run commands. After 3 minutes a question is given up.
 
-**How often it asks.** There is no limit, not for a task and not for a day. The model decides when to ask. Only the same question with the same files, asked again in the same task, is answered from memory without a new call.
+**How often it asks.** There is no limit, not for a task and not for a day. The model decides when to ask. It is told to do small edits alone, to have its plan checked once before a bigger change, and to ask when a check fails twice. When two commands in a row have failed, a line under the output of the second reminds it, and again after every three more. Only the same question with the same files, asked again in the same task, is answered from memory without a new call.
 
-**With auto-approve off.** The full screen asks you before a question goes out. The question stands in the chat above the box, the names of its files do not. If you choose "Allow always", it does not ask again until you close green-code. `green-code run` has no screen to ask on, so there every question is refused.
+**With auto-approve off.** The full screen asks you before a question goes out. The question and the names of its files stand in the chat above the box. If you choose "Allow always", it does not ask again until you close green-code. `green-code run` has no screen to ask on, so with auto-approve off it works without help and says so.
 
 **When it is on.** A message says so when you switch it on, and the name stays next to the model. It stays on for the new chats you begin after that. The effort goes back to `auto` when green-code starts, when you open an old chat that used it, and when you switch from a model where it is off to one that had it, even if you picked it there a moment ago.
-
-There is one exception. The text of `--prompt "..."` is sent before the screen can go back to `auto`. If `ultracode` was the last effort used with that model, that first message still goes out with it, and no message says so.
 
 Every call adds a line to `~/.config/green-code/helpers.log`: the time, who was asked, how it ended, the seconds, how many characters went out and came back, and the names of the files. The question itself is not in it, and only your own account can read the file.
 
@@ -341,7 +339,7 @@ About the memory notes:
 - If you are not signed in and Ollama is not running, it says `Not signed in` and stops. If the model name is not in `ollama list`, green-code still opens and the first message fails.
 - `limit.context` has to match the context the Ollama model really runs with. If the model's is smaller, Ollama drops the oldest part of the conversation without saying so.
 - green-code stops OpenCode from updating itself (`OPENCODE_DISABLE_AUTOUPDATE=1`), because the full screen view would otherwise replace it with a newer version the first time one is out. Plain `opencode`, started without green-code, still updates itself unless you set `"autoupdate": false` in its own config, and green-code uses the same program.
-- The look, the panel and `/chrome` are plugins, and an update of the engine underneath can break them. If the screen fails to start after an update, delete the `plugin` line from `tui.json`. Without the plugins nothing switches `ultracode` off again, and no message says that it is on. The same goes for switching off `green-code-config` under Plugins. If the name stands next to the model, press Ctrl+T until it is gone.
+- The look, the panel and `/chrome` are plugins, and an update of the engine underneath can break them. If the screen fails to start after an update, delete the `plugin` line from `tui.json`. Without the plugins nothing switches `ultracode` off again, and no message says that it is on. The same goes for switching off `green-code-config` under Plugins, and for a project whose own `tui.json` switches it off. If the name stands next to the model, press Ctrl+T until it is gone.
 - With the effort `ultracode`, questions and files from your project go to Anthropic and use up your Claude plan. The model writes the questions itself, from everything it has read in the chat, and there is no limit on how many. It is off until you switch it on, see "ultracode".
 - With `/chrome` on, the model can open any address on the internet and act on what it reads there. A page can hold text written to steer a model. Turn the browser off when you do not need it.
 - An imported command runs with `--auto` like everything else. Keep commands that send mail, spend money or price a job out of the import with the skip file.

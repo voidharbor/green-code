@@ -459,6 +459,31 @@ def repeats(box):
     check("and the model is told", "already asked" in results(main[-1])[-1], results(main[-1]))
 
 
+def fail():
+    return ("bash", {"command": "exit 3", "description": "A check that fails"})
+
+
+def reminder(box):
+    code = f"import {{ REMINDER }} from {json.dumps(str(REPO / 'helper-state.mjs'))}; process.stdout.write(REMINDER)"
+    words = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, text=True, check=True).stdout
+
+    def told(main):
+        return [words in one for one in results(main[-1])]
+
+    box.model.plans = {"PLAN-FAILS": [[fail()], [fail()], [fail()]]}
+    main = box.run("PLAN-FAILS")
+    check("the second failed command in a row brings the reminder to ask, the first and third do not",
+          bool(words) and told(main) == [False, True, False], results(main[-1]))
+    main = box.run("PLAN-FAILS", variant="auto")
+    check("without ultracode no failed command brings it", told(main) == [False, False, False], results(main[-1]))
+    box.model.plans = {"PLAN-BETWEEN": [[fail()], [("bash", {"command": "true", "description": "A check that passes"})], [fail()]]}
+    main = box.run("PLAN-BETWEEN")
+    check("a command that passes in between starts the count anew", told(main) == [False, False, False], results(main[-1]))
+    box.model.plans = {"PLAN-ASKED": [[fail()], [ask("Why does it fail?")], [fail()]]}
+    main = box.run("PLAN-ASKED")
+    check("so does a question", told(main) == [False, False, False] and len(box.calls()) == 1, results(main[-1]))
+
+
 def refusals(box):
     before = len(box.listed())
     cases = {
@@ -968,6 +993,7 @@ def main():
         only = sys.argv[1:]
         for part, call in {
             "offers": lambda: offers(box, words), "one_call": lambda: one_call(box), "repeats": lambda: repeats(box),
+            "reminder": lambda: reminder(box),
             "refusals": lambda: refusals(box), "surroundings": lambda: surroundings(box), "approval": lambda: approval(box),
             "answers": lambda: answers(box),
             "time_limit": lambda: time_limit(box), "engine_killed": lambda: engine_killed(box), "watch_alone": lambda: watch_alone(box),

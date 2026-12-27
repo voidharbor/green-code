@@ -124,8 +124,9 @@ export const onMessageMs = 8000
 // ultracode stays only where the person was seen picking it, in that one chat.
 //
 // `look` gets what the screen shows after each frame and answers "back" when the effort has to
-// leave ultracode, "tell" when the person has to hear that it is on, or "off" when it no longer is
-// and that message may still be there. `chat` is "" on the start screen, `list` says that a list or
+// leave ultracode, "none" when it has to leave and the person has to hear that this start has no
+// helper, "tell" when the person has to hear that it is on, or "off" when it no longer is and that
+// message may still be there. `chat` is "" on the start screen, `list` says that a list or
 // menu is open, and `loaded` that the messages of the chat are there, because the program takes
 // over the effort of the last one only then.
 export function createEffortWatch(helpersReady) {
@@ -136,12 +137,14 @@ export function createEffortWatch(helpersReady) {
   let opening = true
   let isNew = false
   let pickedAt = -Infinity
+  let keyAt = -Infinity
   let toldAt = -Infinity
+  let noneAt = -Infinity
   return {
     // A chat was made here, by a first message or as a copy.
     created: (chat) => { born.add(chat) },
     // The person pressed the key for the effort, or picked ultracode in a list of green-code.
-    picked: (time) => { pickedAt = time },
+    picked: (time) => { pickedAt = keyAt = time },
     look({ chat, model, effort, list, loaded, time }) {
       if (last.chat !== undefined && chat !== last.chat) {
         opening = true
@@ -186,7 +189,11 @@ export function createEffortWatch(helpersReady) {
       }
       onIn = undefined
       pickedAt = -Infinity
-      return "back"
+      // Without a helper the key only passes over ultracode, and that needs no word. An effort that
+      // was remembered, or picked in a list of the program, does: the person expects it to be on.
+      if (helpersReady || time - keyAt < pickCountsMs || time - noneAt < onMessageMs) return "back"
+      noneAt = time
+      return "none"
     },
   }
 }

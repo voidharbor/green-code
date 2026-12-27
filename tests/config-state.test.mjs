@@ -285,6 +285,30 @@ test("ultracode never stays without a helper, whatever set it", () => {
   assert.equal(see({ list: false, effort: "ultracode" }), "back")
 })
 
+test("without a helper a remembered ultracode goes back with a word, once", () => {
+  const { see } = watching(false)
+  assert.equal(see({ effort: "ultracode" }), "none")
+  assert.equal(see({}), "back")
+  assert.equal(see({ effort: "auto" }), undefined)
+  // With a helper it goes back without a word: the option is still there to pick.
+  assert.equal(watching(true).see({ effort: "ultracode" }), "back")
+})
+
+test("without a helper the key passes over ultracode without a word", () => {
+  const { see, picked } = watching(false)
+  see({ effort: "fast" })
+  picked()
+  assert.equal(see({ effort: "ultracode" }), "back")
+  assert.equal(see({}), "back")
+})
+
+test("without a helper ultracode picked in a list of the program goes back with a word", () => {
+  const { see } = watching(false)
+  see({ time: 5000 })
+  see({ list: true })
+  assert.equal(see({ list: false, effort: "ultracode" }), "none")
+})
+
 test("ultracode picked in a list of the program stays", () => {
   const { see } = watching()
   see({ effort: "fast" })

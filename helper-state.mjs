@@ -18,12 +18,31 @@ export const HELPERS = {
 
 // Added to every ultracode message, so each word costs context on a small model.
 export const INSTRUCTION =
-  "ultracode is on. For the hard part of a task you can put one written question to a stronger model with the tool " +
-  `${TOOL_ID}. Do the easy parts yourself. Ask when you are stuck, when a design choice matters, or to have a risky ` +
-  "change checked. It sees only your question and up to 3 files you name, so say what you tried and what you need. Name " +
-  "files, do not paste them. Never put passwords, keys or text from private notes into a question. Do not start another " +
-  "AI with the command tool. The answer is advice: check it, make the edits and run the checks yourself, and write your " +
-  "own HAND-OFF note with only what you ran."
+  `ultracode is on: the person wants a stronger model asked for advice, with the tool ${TOOL_ID}. A small edit ` +
+  "(typo, rename, constant, comment, one short function): do it yourself, do not ask. Anything bigger (logic with " +
+  "edge cases, a bug with more than one cause, a change in several files): read the code, then ask once before you " +
+  "edit. Give your plan in a few lines and ask what it misses. When a check fails twice, ask, on a small task too. It sees only your " +
+  "question and up to 3 files you name. Name files, do not paste them. Never put passwords, keys or text from private " +
+  "notes into a question. Do not start another AI with the command tool. The answer is advice: check it, make the " +
+  "edits and run the checks yourself, and write your own HAND-OFF note with only what you ran."
+
+// Said with the output of a failed command. A small model in a loop of failing checks does not think of
+// asking by itself: in the trial one test failed 22 times in a row and no question came.
+export const REMINDER =
+  "ultracode: commands have failed several times in a row. If the same check keeps failing, ask with the tool " +
+  `${TOOL_ID}: say what you tried, give the error and name the files.`
+
+// How many commands have failed in a row, after one more that ended with this status. A command that
+// was stopped has no status and changes nothing.
+export function failsAfter(fails, exit) {
+  if (typeof exit !== "number") return fails
+  return exit === 0 ? 0 : fails + 1
+}
+
+// The reminder comes after 2 failed commands in a row, and then after every 3 more.
+export function reminderDue(fails) {
+  return fails >= 2 && (fails - 2) % 3 === 0
+}
 
 /**
  * Did the launcher give this engine the permission? This keeps helpers out of every start nobody meant
