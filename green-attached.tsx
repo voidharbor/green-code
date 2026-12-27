@@ -11,7 +11,7 @@ import { frameAt, runs } from "./look-state.mjs"
 type Frame = { ms: number; rows: string[]; fg: string[]; bg: string[] }
 type State = "working" | "attached" | "done"
 type Drawings = Record<State, Frame[]>
-type Mark = { color: string; palette: Record<string, string>; panel: Drawings; strip: Drawings }
+type Mark = { color: string; green: string; palette: Record<string, string>; panel: Drawings; strip: Drawings }
 type Marks = Record<string, Mark>
 type Note = { pid: number; agent: string; kind: string; startedMs: number; alive: boolean; endedMs?: number }
 type Entry = { key: string; mark: string; name: string; state: State; status: string }
@@ -39,13 +39,21 @@ function readMarks(): Marks | undefined {
       const color = art.palette[art.accents[name]]
       const { panel, strip } = art.marks[name]
       const all = [panel, strip].flatMap(({ states }) => [states.working, states.attached, states.done])
-      if (!color || !all.every(goodFrames)) throw new Error(`bad mark: ${name}`)
+      if (!color || !art.palette.p || !all.every(goodFrames)) throw new Error(`bad mark: ${name}`)
       // "A" is this agent's own colour and "." the surface behind the mark.
       const palette = { ...art.palette, A: color, ".": "transparent" }
-      return [name, { color, palette, panel: panel.states, strip: strip.states }]
+      return [name, { color, green: art.palette.p, palette, panel: panel.states, strip: strip.states }]
     })
     return Object.fromEntries(marks)
   } catch {}
+}
+
+// The /config menu can switch the list off, and give every agent the same green.
+const wanted = (api: TuiPluginApi) => api.kv.get("green_code_attached", true)
+
+function painted(api: TuiPluginApi, mark: Mark): Mark {
+  if (api.kv.get("green_code_agent_colours", "coded") !== "green") return mark
+  return { ...mark, color: mark.green, palette: { ...mark.palette, A: mark.green } }
 }
 
 function notesFolder() {
@@ -103,7 +111,7 @@ function look(folder: string, seen: Map<number, Note>) {
   return entries([...seen.values()], now, process.pid) as Entry[]
 }
 
-function watchNotes() {
+function watchNotes(api: TuiPluginApi) {
   const folder = notesFolder()
   const seen = new Map<number, Note>()
   const [list, setList] = createSignal<Entry[]>([], {
@@ -115,9 +123,15 @@ function watchNotes() {
     // Alone with this screen there is nobody to show.
     setList(found.some((entry) => entry.key !== String(process.pid)) ? found : [])
   }
-  update()
-  const timer = setInterval(update, lookMs)
-  onCleanup(() => clearInterval(timer))
+  createEffect(() => {
+    if (!wanted(api)) {
+      setList([])
+      return
+    }
+    update()
+    const timer = setInterval(update, lookMs)
+    onCleanup(() => clearInterval(timer))
+  })
   return list
 }
 
@@ -138,7 +152,7 @@ function watchKeys(api: TuiPluginApi) {
 }
 
 function createState(api: TuiPluginApi) {
-  const list = watchNotes()
+  const list = watchNotes(api)
   const resting = watchKeys(api)
   // The mark of an agent that only has its screen open is a single drawing.
   const moving = createMemo(() => !resting() && api.kv.get("animations_enabled", true) &&
@@ -183,7 +197,7 @@ function Section(props: { api: TuiPluginApi; marks: Marks; list: Entry[]; moving
         <text fg={theme().primary}>{` ${props.list.length}`}</text>
       </box>
       <Index each={props.list}>{(entry) => {
-        const mark = () => props.marks[entry().mark]
+        const mark = createMemo(() => painted(props.api, props.marks[entry().mark]))
         return (
           <box flexShrink={0} flexDirection="row" gap={2} height={2}>
             <Drawing frames={mark().panel[entry().state]} palette={mark().palette} elapsed={elapsed()} />
@@ -202,7 +216,7 @@ function Strip(props: { api: TuiPluginApi; marks: Marks; list: Entry[]; moving: 
   const theme = () => props.api.theme.current
   const elapsed = createClock(() => props.moving)
   const pieces = createMemo(() => strip(props.list, props.width - 4) as Piece[])
-  const markOf = (piece: Piece) => props.marks[piece.entry?.mark ?? "agent"]
+  const markOf = (piece: Piece) => painted(props.api, props.marks[piece.entry?.mark ?? "agent"])
   const color = (piece: Piece) => {
     if (piece.role === "name") return markOf(piece).color
     return piece.role === "line" ? theme().border : theme().textMuted

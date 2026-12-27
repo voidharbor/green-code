@@ -239,7 +239,7 @@ refresh_config() {
 copy_look_files() {
     local name
     for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs chrome-toggle.mjs green-look.tsx look-state.mjs buddy.json phosphor.json \
-        green-attached.tsx attached-state.mjs agents.json; do
+        green-attached.tsx attached-state.mjs agents.json green-config.tsx config-state.mjs; do
         # An update caught half way must not stop a start. The screen copes without a look file.
         [[ -r $app_dir/$name ]] || continue
         if [[ ${1:-} == all || ! -e $settings/$name || $app_dir/$name -nt $settings/$name ]]; then

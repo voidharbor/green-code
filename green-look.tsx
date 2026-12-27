@@ -1,6 +1,7 @@
 /** @jsxImportSource @opentui/solid */
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync, rmSync } from "node:fs"
 import { homedir } from "node:os"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { TuiPluginApi, TuiPluginModule } from "@opencode-ai/plugin/tui"
 import { useTerminalDimensions } from "@opentui/solid"
@@ -23,6 +24,12 @@ const shortestFrameMs = 125
 const remarkMs = 8000
 const doneMs = 6000
 const restMs = 120_000
+
+// A letter of some languages takes two places on the screen, so nothing is measured by its length.
+const cells = (text: string) => Bun.stringWidth(text)
+
+// The /config menu can switch off each part of the look.
+const wanted = (api: TuiPluginApi, part: "mascot" | "face" | "remarks") => api.kv.get(`green_code_${part}`, true)
 
 function goodFrames(frames: any) {
   return Array.isArray(frames) && frames.length > 0 && frames.every((frame) =>
@@ -141,10 +148,13 @@ function promptRow(face: any, offers: Offer[]) {
   let row = face.parent
   for (let level = 0; row && level < 4; level++, row = row.parent) {
     const labels = textsIn(row).filter((entry) => entry.text && !own.includes(entry.node))
-    const has = (text: string) => labels.some((entry) => entry.text === text)
-    const found = offers.filter((offer) => has(offer.name))
-    const offer = found.find((entry) => has(entry.providerName)) ?? found[0]
-    if (offer) return { labels, offer, width: row.width as number }
+    // A model may be named like another word in the row, such as "auto". Only the model is
+    // followed by the name of its provider.
+    for (const [at, label] of labels.entries()) {
+      const provider = labels[at + 1]
+      const offer = offers.find((entry) => entry.name === label.text && entry.providerName === provider?.text)
+      if (offer) return { labels, offer, provider, width: row.width as number }
+    }
   }
 }
 
@@ -158,18 +168,25 @@ function PromptFace(props: { api: TuiPluginApi; art?: Art; state: string; onMode
     Object.values(provider.models).map((model) => ({
       name: model.name, providerID: provider.id, providerName: provider.name,
     }))))
+  const face = () => (wanted(props.api, "face") ? props.art : undefined)
+  // The provider's name belongs to the program, so it comes back when it need not be hidden any more.
+  let hidden: any
+  const hide = (label?: any) => {
+    if (hidden === label) return
+    if (hidden && !hidden.isDestroyed) hidden.visible = true
+    if (label) label.visible = false
+    hidden = label
+  }
   const check = () => {
     const row = promptRow(box, offers())
-    if (!row) return
+    if (!row) return hide()
     const { name, providerID, providerName } = row.offer
     props.onModel?.({ name, provider: remoteName(providerID, providerName) })
-    const label = row.labels.findLast((entry) => entry.text === providerName)
-    const full = row.labels.reduce((sum, entry) => sum + entry.text.length + 1, props.art?.face.cols ?? 0)
-    const short = full - (label ? providerName.length + 1 : 0)
+    const full = row.labels.reduce((sum, entry) => sum + cells(entry.text) + 1, face()?.face.cols ?? 0)
     // The program's own cloud provider carries the program's name, so it is never shown.
     const drop = full > row.width || providerID === "opencode"
-    if (label && label.node.visible === drop) label.node.visible = !drop
-    setFits((drop ? short : full) <= row.width)
+    hide(drop ? row.provider.node : undefined)
+    setFits((drop ? full - cells(providerName) - 1 : full) <= row.width)
   }
   // The row changes with a key, a click in a list, or the size of the screen, and it has its
   // new width only after the next drawing.
@@ -182,14 +199,18 @@ function PromptFace(props: { api: TuiPluginApi; art?: Art; state: string; onMode
   createEffect(() => {
     size()
     offers()
+    face()
     props.api.ui.dialog.open
     checkSoon()
   })
   onCleanup(props.api.keymap.intercept("key", checkSoon))
-  onCleanup(() => clearTimeout(timer))
+  onCleanup(() => {
+    clearTimeout(timer)
+    hide()
+  })
   return (
     <box ref={box} flexShrink={0}>
-      <Show when={fits() && props.art}>{(art) => <Drawing api={props.api} art={art()} frames={art().face.states[props.state]} working={["thinking", "writing"].includes(props.state)} />}</Show>
+      <Show when={fits() && face()}>{(art) => <Drawing api={props.api} art={art()} frames={art().face.states[props.state]} working={["thinking", "writing"].includes(props.state)} />}</Show>
     </box>
   )
 }
@@ -221,12 +242,24 @@ function roomy(size: { width: number; height: number }) {
   return size.height >= (layout(size.width, size.height) === "wide" ? 23 : 26)
 }
 
-const cut = (text: string, max: number) => (text.length > max ? text.slice(0, max - 1) + "…" : text)
+function cut(text: string, max: number) {
+  if (cells(text) <= max) return text
+  const letters = [...text]
+  while (letters.length > 0 && cells(letters.join("")) > max - 1) letters.pop()
+  return letters.join("") + "…"
+}
+
+// shortPath counts letters, so a path with wide ones gets fewer of them.
+function fitPath(path: string, max: number) {
+  let letters = max
+  while (letters > 0 && cells(shortPath(path, homedir(), letters)) > max) letters--
+  return shortPath(path, homedir(), letters)
+}
 
 function StartBlock(props: { api: TuiPluginApi; art?: Art; model?: Model }) {
   const size = useTerminalDimensions()
   const theme = () => props.api.theme.current
-  const shape = createMemo(() => (props.art ? layout(size().width, size().height) : "bare"))
+  const shape = createMemo(() => (props.art && wanted(props.api, "mascot") ? layout(size().width, size().height) : "bare"))
   const wide = () => shape() === "wide"
   // Stacked, the empty lines are the first thing a short screen can do without.
   const airy = () => wide() || roomy(size())
@@ -236,7 +269,7 @@ function StartBlock(props: { api: TuiPluginApi; art?: Art; model?: Model }) {
   const name = () => cut(props.model?.name ?? "", max())
   const provider = () => {
     const text = props.model?.provider ? ` · ${props.model.provider}` : ""
-    return name().length + text.length <= max() ? text : ""
+    return cells(name() + text) <= max() ? text : ""
   }
   return (
     <box flexShrink={0} flexDirection={wide() ? "row" : "column"} alignItems="center">
@@ -252,7 +285,7 @@ function StartBlock(props: { api: TuiPluginApi; art?: Art; model?: Model }) {
           <text fg={theme().text} wrapMode="none">{name()}</text>
           <text fg={theme().accent} wrapMode="none">{provider()}</text>
         </box>
-        <text fg={theme().textMuted} wrapMode="none">{shortPath(folder(props.api), homedir(), max())}</text>
+        <text fg={theme().textMuted} wrapMode="none">{fitPath(folder(props.api), max())}</text>
       </box>
     </box>
   )
@@ -262,7 +295,7 @@ function Remark(props: { api: TuiPluginApi; remarks: string[] }) {
   const size = useTerminalDimensions()
   const [elapsed, setElapsed] = createSignal(0)
   createEffect(() => {
-    if (resting()) return
+    if (resting() || !props.api.kv.get("animations_enabled", true)) return
     const timer = setInterval(() => setElapsed((before) => before + remarkMs), remarkMs)
     onCleanup(() => clearInterval(timer))
   })
@@ -291,7 +324,7 @@ function Footer(props: { api: TuiPluginApi }) {
   const left = () => {
     const branch = props.api.state.vcs?.branch
     const max = size().width - 4 - product.length - 4 - (shown() ? 18 : 0)
-    return shortPath(folder(props.api) + (branch ? `:${branch}` : ""), homedir(), max)
+    return fitPath(folder(props.api) + (branch ? `:${branch}` : ""), max)
   }
   return (
     <box width="100%" flexShrink={0} flexDirection="row" gap={2} paddingX={2} paddingY={1}>
@@ -314,7 +347,7 @@ function SideStamp(props: { api: TuiPluginApi; sessionID: string }) {
   const place = createMemo(() => {
     const session = props.api.state.session.get(props.sessionID)
     const branch = props.api.state.vcs?.branch
-    const path = shortPath((session?.directory || folder(props.api)) + (branch ? `:${branch}` : ""), homedir(), 36)
+    const path = fitPath((session?.directory || folder(props.api)) + (branch ? `:${branch}` : ""), 36)
     const end = path.lastIndexOf("/") + 1
     return { parent: path.slice(0, end), name: path.slice(end) }
   })
@@ -338,12 +371,16 @@ function title(api: TuiPluginApi) {
   const chat = typeof id === "string" ? api.state.session.get(id)?.title : undefined
   // A chat has a made up title with a date until the model names it.
   if (!chat || /^(New|Child) session - \d{4}-/.test(chat)) return product
-  return `${product} | ${cut(chat, 40)}`
+  // The model writes this name, and a terminal acts on some of the characters it could put in.
+  const clean = chat.replace(/[\p{Cc}\p{Cf}]/gu, "").trim()
+  return clean ? `${product} | ${cut(clean, 40)}` : product
 }
 
 // The program sets its own title on every screen change. Its calls are answered with ours,
 // because setting ours afterwards depends on who is last.
 function keepTitle(api: TuiPluginApi) {
+  // The person switched titles off for every program, the launcher says.
+  if (process.env.GREEN_CODE_NO_TITLE) return
   const renderer = api.renderer
   const send = renderer.setTerminalTitle
   if (typeof send !== "function") return
@@ -355,14 +392,36 @@ function keepTitle(api: TuiPluginApi) {
   })
 }
 
+// Installing is the only way to load a theme. It also leaves a copy in a folder of the program,
+// where every other setup of it on this computer would list the theme, and where an older copy
+// wins over a newer file. The theme stays loaded without the copy.
+async function loadTheme(api: TuiPluginApi) {
+  const file = "phosphor.json"
+  const config = api.state.path.config || join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "opencode")
+  // The second place is used when the screen starts in a folder that contains the settings.
+  const beside = dirname(process.env.OPENCODE_TUI_CONFIG || fileURLToPath(import.meta.url))
+  const places = [join(config, "themes", file), join(beside, ".opencode", "themes", file)]
+  const empty = places.filter((place) => !existsSync(place))
+  await api.theme.install(fileURLToPath(new URL(`./${file}`, import.meta.url))).catch(() => {})
+  for (const place of empty) {
+    // A copy that cannot be removed must not cost the whole look.
+    try { rmSync(place, { force: true }) } catch {}
+  }
+}
+
 // The theme named in tui.json wins at every start, over whatever was picked in the theme
 // list. So a pick made here is remembered and put back. It has a key of its own, because the
-// program's own key is shared with every other setup of it on this computer.
+// program's own key is shared with every other setup of it on this computer. The program
+// writes that key with every pick, and each time it gets its old value back.
 function keepTheme(api: TuiPluginApi) {
   const key = "green_code_theme"
+  const shared = api.kv.get<string | undefined>("theme")
   const picked = api.kv.get<string | undefined>(key)
   if (picked && api.theme.has(picked)) api.theme.set(picked)
   let last = api.theme.selected
+  createEffect(() => {
+    if (api.kv.get("theme") !== shared) api.kv.set("theme", shared)
+  })
   createEffect(() => {
     const selected = api.theme.selected
     if (selected === last) return
@@ -378,7 +437,7 @@ export default {
     const [model, setModel] = createSignal<Model | undefined>(undefined, {
       equals: (a, b) => a?.name === b?.name && a?.provider === b?.provider,
     })
-    await api.theme.install(fileURLToPath(new URL("./phosphor.json", import.meta.url))).catch(() => {})
+    await loadTheme(api)
 
     createRoot((dispose) => {
       api.lifecycle.onDispose(dispose)
@@ -400,7 +459,7 @@ export default {
           return <ChatFace api={api} art={art} sessionID={props.session_id} />
         },
         home_bottom() {
-          return <Show when={art}>{(art) => <Remark api={api} remarks={art().remarks} />}</Show>
+          return <Show when={wanted(api, "remarks") && art}>{(art) => <Remark api={api} remarks={art().remarks} />}</Show>
         },
         home_footer() {
           return <Footer api={api} />

@@ -5,7 +5,8 @@
     "./follow-edits.tsx",
     "./chrome-toggle.mjs",
     "./green-look.tsx",
-    "./green-attached.tsx"
+    "./green-attached.tsx",
+    "./green-config.tsx"
   ],
   "plugin_enabled": {
     "internal:home-tips": false

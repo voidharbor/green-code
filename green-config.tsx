@@ -1,0 +1,645 @@
+/** @jsxImportSource @opentui/solid */
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
+import { join } from "node:path"
+import type { TuiPluginApi, TuiPluginModule } from "@opencode-ai/plugin/tui"
+import { useTerminalDimensions } from "@opentui/solid"
+import { createEffect, createMemo, createRoot, createSignal, For, Index, onCleanup, Show, untrack } from "solid-js"
+import {
+  clean, fit, hintRow, lastUsage, move, nameRoom, nextValue, parseAutoApprove, stepsTo, valueColumn, visible, windowOf,
+} from "./config-state.mjs"
+import { shortPath } from "./look-state.mjs"
+
+type Row = {
+  name: string
+  value: string
+  // A row has either values to go through, or a list of the program's own to open.
+  values?: string[]
+  set?: (value: string) => void
+  opens?: string
+  note?: string
+}
+type Fact = { name: string; value: string }
+type Prompt = { agent?: string; providerID: string; modelID: string; name: string; provider: string; variant?: string }
+type Servers = Record<string, { status: string }>
+type State = ReturnType<typeof createState>
+
+const tabs = ["Status", "Config", "Usage"] as const
+const onOff = ["on", "off"]
+const browser = "chrome"
+const local = ["ollama", "deepthought"]
+// The program draws a change with its next frame, and only then can it be read off the screen.
+const nextFrameMs = 60
+
+const settingsFolder = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "green-code")
+const autoApproveFile = join(settingsFolder, "auto-approve")
+
+function readAutoApprove() {
+  try {
+    return parseAutoApprove(readFileSync(autoApproveFile, "utf8"))
+  } catch {
+    return parseAutoApprove("")
+  }
+}
+
+// In one step, like the launcher does it: a start at the same moment never reads half a file.
+function writeAutoApprove(value: string) {
+  mkdirSync(settingsFolder, { recursive: true, mode: 0o700 })
+  const draft = `${autoApproveFile}.${process.pid}`
+  writeFileSync(draft, `${value}\n`, { mode: 0o600 })
+  renameSync(draft, autoApproveFile)
+}
+
+const plain = (node: any) => (typeof node?.plainText === "string" ? node.plainText.trim() : "")
+
+// Reads the picked agent, model and effort off the prompt box, because plugins are not told.
+// The box is one of the last things on the screen, so the search starts at the end.
+function readPrompt(api: TuiPluginApi, node: any = api.renderer.root): Prompt | undefined {
+  const children: any[] = node.getChildren?.() ?? []
+  const [dot, name, provider, secondDot, variant] = children.map(plain)
+  if (dot === "·" && name) {
+    for (const entry of api.state.provider) {
+      if (entry.name !== provider) continue
+      const model = Object.values(entry.models).find((model) => model.name === name)
+      if (!model) continue
+      const agent = plain(node.parent?.getChildren()[0])
+      return { agent, name, provider, providerID: entry.id, modelID: model.id, variant: secondDot === "·" ? variant : undefined }
+    }
+  }
+  for (const child of children.toReversed()) {
+    const found = readPrompt(api, child)
+    if (found) return found
+  }
+}
+
+// A chat of a helper agent has no prompt box. New chats use the model from the config.
+function configModel(api: TuiPluginApi): Prompt | undefined {
+  const [providerID, ...rest] = (api.state.config.model ?? "").split("/")
+  const provider = api.state.provider.find((entry) => entry.id === providerID)
+  const model = provider?.models[rest.join("/")]
+  return model && { name: model.name, provider: provider!.name, providerID, modelID: model.id }
+}
+
+function sessionID(api: TuiPluginApi) {
+  const route = api.route.current
+  const id = route.name === "session" && "params" in route && route.params?.sessionID
+  return typeof id === "string" ? id : undefined
+}
+
+function createState(api: TuiPluginApi) {
+  const [tab, setTab] = createSignal<(typeof tabs)[number]>("Config")
+  const [focus, setFocus] = createSignal<"tabs" | "search" | "list">("search")
+  const [query, setQuery] = createSignal("")
+  const [index, setIndex] = createSignal(0)
+  const [autoApprove, setAutoApprove] = createSignal(readAutoApprove())
+  const [servers, setServers] = createSignal<Servers>({})
+  const [starting, setStarting] = createSignal(false)
+  const [problem, setProblem] = createSignal("")
+  // Goes up whenever something may have changed that the program does not report.
+  const [looks, setLooks] = createSignal(0)
+
+  const lookAgain = () => {
+    setLooks((before) => before + 1)
+    setTimeout(() => setLooks((before) => before + 1), nextFrameMs)
+  }
+  const refreshServers = async () => {
+    const { data } = await api.client.mcp.status()
+    setServers((data ?? {}) as Servers)
+  }
+  // The menu covers the program's own messages, so it shows a problem itself. The message is
+  // for someone who has closed the menu by then.
+  const tell = (message: string) => {
+    setProblem(message)
+    api.ui.toast({ variant: "error", message, duration: 12000 })
+  }
+  const reset = () => {
+    setTab("Config")
+    setFocus("search")
+    setQuery("")
+    setIndex(0)
+    setProblem("")
+  }
+  return {
+    tab, setTab, focus, setFocus, query, setQuery, index, setIndex, autoApprove, setAutoApprove,
+    servers, refreshServers, starting, setStarting, looks, lookAgain, problem, setProblem, tell, reset,
+  }
+}
+
+function openMenu(api: TuiPluginApi, state: State) {
+  state.setAutoApprove(readAutoApprove())
+  state.refreshServers().catch(() => {})
+  state.lookAgain()
+  api.ui.dialog.replace(() => <Menu api={api} state={state} />)
+}
+
+// Runs one of the program's own commands. Most of them open a list or close every dialog when
+// they are done. Either way the menu comes back, on the same row.
+function runAndReturn(api: TuiPluginApi, state: State, command: string) {
+  if (!api.keymap.dispatchCommand(command).ok) {
+    state.tell("This cannot be changed here.")
+    return
+  }
+  createRoot((dispose) => {
+    onCleanup(api.lifecycle.onDispose(dispose))
+    createEffect(() => {
+      if (api.ui.dialog.open) return
+      dispose()
+      // Untracked, or opening would wake this up again and the menu could never be closed.
+      untrack(() => openMenu(api, state))
+    })
+  })
+}
+
+// Notifications and sounds are in the program's config, which only a file can change. The
+// program reads that config again each time, so the choice made here is put in at every start.
+const noticeKeys = { notifications: "green_code_notifications", sound: "green_code_sounds" } as const
+
+function applyNotices(api: TuiPluginApi) {
+  const live = api.tuiConfig.attention as { enabled: boolean; notifications: boolean; sound: boolean }
+  const wanted = (part: keyof typeof noticeKeys) => api.kv.get(noticeKeys[part], live.enabled && live[part])
+  const [notifications, sound] = [wanted("notifications"), wanted("sound")]
+  Object.assign(live, { enabled: notifications || sound, notifications, sound })
+}
+
+function commandTitle(api: TuiPluginApi, name: string) {
+  const entry = api.keymap.getCommandEntries({ namespace: "palette" }).find((entry) => entry.command.name === name)
+  return entry?.command.title
+}
+
+// Stays "on" while it is only out of view because the screen is narrow.
+function setSidePanel(api: TuiPluginApi, state: State, value: string) {
+  api.kv.set("sidebar", value === "on" ? "auto" : "hide")
+  // The program also remembers when it was opened by hand, and only its own command ends that.
+  const command = "session.sidebar.toggle"
+  if (value === "off" && commandTitle(api, command) === "Hide sidebar") runAndReturn(api, state, command)
+}
+
+async function setBrowserTools(api: TuiPluginApi, state: State, value: string) {
+  if (state.starting()) return
+  state.setStarting(true)
+  try {
+    if (value === "on") await api.client.mcp.connect({ name: browser })
+    else await api.client.mcp.disconnect({ name: browser })
+    await state.refreshServers()
+  } finally {
+    state.setStarting(false)
+  }
+  if (value === "on" && state.servers()[browser]?.status !== "connected") {
+    state.tell("The browser tools did not start. They need Node.js and Chrome, see the README.")
+  }
+}
+
+function connected(servers: Servers) {
+  const all = Object.values(servers)
+  const count = all.filter((server) => server.status === "connected").length
+  return all.length ? `${count} of ${all.length} connected` : "none set up"
+}
+
+function createRows(api: TuiPluginApi, state: State, prompt: () => Prompt | undefined) {
+  // A row for one saved key of the program. `stored` says what the program keeps for each word.
+  const saved = (name: string, key: string, stored: Record<string, unknown>, fallback: string): Row => {
+    const values = Object.keys(stored)
+    const now = api.kv.get(key)
+    return {
+      name,
+      value: (now !== undefined && values.find((value) => stored[value] === now)) || fallback,
+      values,
+      set: (value) => api.kv.set(key, stored[value]),
+    }
+  }
+  const yes = { on: true, off: false }
+  const picker = (name: string, value: string, opens: string): Row => ({ name, value: `${clean(value)} ›`, opens })
+
+  const effort = (): Row[] => {
+    const picked = prompt()
+    const model = api.state.provider.find((entry) => entry.id === picked?.providerID)?.models[picked!.modelID]
+    const list = Object.keys(model?.variants ?? {})
+    // Without a prompt box on the screen the picked effort is not known.
+    if (!picked?.agent || list.length === 0) return []
+    // With nothing picked the model decides, which is what "auto" asks for.
+    const nothing = list.includes("auto") ? "auto" : "default"
+    return [{
+      name: "Effort",
+      value: picked.variant ?? nothing,
+      values: list.includes("auto") ? list : [nothing, ...list],
+      set: (value) => {
+        for (let step = stepsTo(list, picked.variant, value); step > 0; step--) api.keymap.dispatchCommand("variant.cycle")
+      },
+    }]
+  }
+
+  // Phosphor has only dark colours, so the row would do nothing there.
+  const brightness = (): Row[] => api.theme.selected === "phosphor" ? [] : [{
+    name: "Light or dark",
+    value: api.kv.get("theme_mode_lock") ?? "auto",
+    values: ["auto", "dark", "light"],
+    set: (value) => {
+      const locks = value === "auto" || api.theme.mode() === value
+      runAndReturn(api, state, locks ? "theme.mode.lock" : "theme.switch_mode")
+    },
+  }]
+
+  // The program has a part that lists the keys that can follow a first one. It shows them by
+  // itself only with these two keys saved, and it reads them when it is switched on.
+  const keyHints = (): Row[] => {
+    const plugin = api.plugins.list().find((plugin) => plugin.id === "which-key")
+    if (!plugin) return []
+    const shows = api.kv.get("which_key_pending_preview", false) && api.kv.get("which_key_layout") === "overlay"
+    const change = async (value: string) => {
+      await api.plugins.deactivate(plugin.id)
+      if (value === "off") return
+      api.kv.set("which_key_layout", "overlay")
+      api.kv.set("which_key_pending_preview", true)
+      await api.plugins.activate(plugin.id)
+    }
+    return [{
+      name: "Show key hints",
+      value: plugin.active && shows ? "on" : "off",
+      values: onOff,
+      note: "ctrl+x shows them",
+      set: (value) => { change(value).then(state.lookAgain, state.lookAgain) },
+    }]
+  }
+
+  const notice = (name: string, part: keyof typeof noticeKeys): Row => {
+    const live = api.tuiConfig.attention
+    return {
+      name,
+      value: live.enabled && live[part] ? "on" : "off",
+      values: onOff,
+      set: (value) => {
+        api.kv.set(noticeKeys[part], value === "on")
+        applyNotices(api)
+      },
+    }
+  }
+
+  return createMemo((): Row[] => {
+    state.looks()
+    const theme = api.theme.selected
+    return [
+      {
+        name: "Auto-approve permissions",
+        value: state.autoApprove(),
+        values: onOff,
+        note: "takes effect at the next start",
+        set: (value) => {
+          try {
+            writeAutoApprove(value)
+          } catch {
+            state.tell("This could not be saved. The settings folder cannot be written to.")
+          }
+          state.setAutoApprove(readAutoApprove())
+        },
+      },
+      picker("Model", prompt()?.name ?? "none", "model.list"),
+      ...effort(),
+      picker("Theme", theme === "opencode" ? "standard" : theme, "theme.switch"),
+      saved("Reduce motion", "animations_enabled", { on: false, off: true }, "off"),
+      saved("Mascot on the start screen", "green_code_mascot", yes, "on"),
+      saved("Face in the prompt box", "green_code_face", yes, "on"),
+      saved("One line remarks", "green_code_remarks", yes, "on"),
+      saved("Attached agents", "green_code_attached", yes, "on"),
+      saved("Agent colours", "green_code_agent_colours", { "colour coded": "coded", "all green": "green" }, "colour coded"),
+      ...(state.servers()[browser] ? [{
+        name: "Browser tools",
+        value: state.starting() ? "one moment…" : state.servers()[browser].status === "connected" ? "on" : "off",
+        values: onOff,
+        set: (value: string) => { setBrowserTools(api, state, value).catch(() => {}) },
+      }] : []),
+      // With this set, the person switched titles off for every program and the look obeys that.
+      ...(process.env.GREEN_CODE_NO_TITLE ? [] : [{
+        ...saved("Tab title", "terminal_title_enabled", yes, "on"),
+        set: () => runAndReturn(api, state, "terminal.title.toggle"),
+      }]),
+      picker("Agent", prompt()?.agent || "none", "agent.list"),
+      picker("MCP servers", connected(state.servers()), "mcp.list"),
+      saved("Show full thinking", "thinking_mode", { on: "show", off: "hide" }, "off"),
+      saved("Show tool details", "tool_details_visibility", yes, "on"),
+      saved("Show output of MCP tools", "generic_tool_output_visibility", yes, "off"),
+      saved("Show timestamps", "timestamps", { on: "show", off: "hide" }, "off"),
+      saved("Show scroll bar", "scrollbar_visible", yes, "off"),
+      {
+        ...saved("Side panel on wide screens", "sidebar", { on: "auto", off: "hide" }, "on"),
+        set: (value) => setSidePanel(api, state, value),
+      },
+      saved("Wrap long lines in diffs", "diff_wrap_mode", { on: "word", off: "none" }, "on"),
+      saved("File list in the diff viewer", "diff_viewer_show_file_tree", yes, "on"),
+      saved("One file at a time in the diff viewer", "diff_viewer_single_patch", yes, "off"),
+      saved("Diff viewer columns", "diff_viewer_view", { auto: undefined, two: "split", one: "unified" }, "auto"),
+      {
+        ...saved("Shorten long pastes", "paste_summary_enabled", yes, api.state.config.experimental?.disable_paste_summary ? "off" : "on"),
+        set: () => runAndReturn(api, state, "app.toggle.paste_summary"),
+      },
+      saved("Send the file open in the editor", "file_context_enabled", yes, "on"),
+      saved("List only chats of this folder", "session_directory_filter_enabled", yes, "on"),
+      saved("Model and time in exported chats", "assistant_metadata_visibility", yes, "on"),
+      notice("Local notifications", "notifications"),
+      notice("Sounds", "sound"),
+      ...brightness(),
+      ...keyHints(),
+      picker("Plugins", `${api.plugins.list().filter((plugin) => plugin.active).length} on`, "plugins.list"),
+    ]
+  })
+}
+
+const serverWords: Record<string, string> = {
+  connected: "connected",
+  disabled: "off",
+  failed: "failed",
+  needs_auth: "needs a sign-in",
+  needs_client_registration: "needs to be set up",
+}
+
+function autoApproveNow(state: State) {
+  // What the launcher asked for at this start.
+  const now = process.argv.includes("--auto") ? "on" : "off"
+  return state.autoApprove() === now ? now : `${now}, and ${state.autoApprove()} from the next start on`
+}
+
+function statusFacts(api: TuiPluginApi, state: State, prompt: Prompt | undefined, max: number): Fact[] {
+  const servers = Object.entries(state.servers()).sort(([a], [b]) => a.localeCompare(b))
+  // The program's own cloud provider carries the program's name, so it is never shown.
+  const provider = prompt && prompt.providerID !== "opencode" ? ` · ${prompt.provider}` : ""
+  return [
+    { name: "Version", value: api.app.version },
+    { name: "Signed in as", value: process.env.GREEN_CODE_USER || "not signed in" },
+    { name: "Model", value: prompt ? prompt.name + provider : "none" },
+    { name: "Folder", value: shortPath(api.state.path.directory || process.cwd(), homedir(), max) },
+    { name: "Auto-approve", value: autoApproveNow(state) },
+    { name: "MCP servers", value: servers.map(([name, { status }]) => `${name} ${serverWords[status] ?? status}`).join(", ") || "none" },
+    { name: "Settings folder", value: shortPath(settingsFolder, homedir(), max) },
+  ]
+}
+
+const count = (value: number) => value.toLocaleString("en-US")
+
+function usage(api: TuiPluginApi) {
+  const id = sessionID(api)
+  if (!id) return
+  const messages = api.state.session.messages(id)
+  const last = lastUsage(messages)
+  if (!last) return
+  const model = api.state.provider.find((entry) => entry.id === last.providerID)?.models[last.modelID]
+  const spent = messages.reduce((sum, message) => sum + (message.role === "assistant" ? message.cost : 0), 0)
+  return {
+    tokens: last.tokens,
+    model: model?.name ?? last.modelID,
+    window: model?.limit.context || undefined,
+    cost: local.includes(last.providerID) ? "local model, no cost" : `$${spent.toFixed(2)}`,
+  }
+}
+
+function Facts(props: { api: TuiPluginApi; facts: Fact[]; width: number }) {
+  const theme = () => props.api.theme.current
+  const column = () => Math.max(...props.facts.map((fact) => fact.name.length)) + 3
+  return (
+    <For each={props.facts}>{(fact) => (
+      <box flexDirection="row" flexShrink={0} paddingLeft={2}>
+        <text fg={theme().text} width={column()} flexShrink={0} wrapMode="none"><b>{`${fact.name}:`}</b></text>
+        <text fg={theme().textMuted} width={props.width - column() - 4} wrapMode="word">{clean(fact.value)}</text>
+      </box>
+    )}</For>
+  )
+}
+
+function Usage(props: { api: TuiPluginApi; width: number }) {
+  const theme = () => props.api.theme.current
+  const now = createMemo(() => usage(props.api))
+  const barCells = () => Math.min(50, props.width - 4 - 12)
+  const share = () => (now()?.window ? now()!.tokens / now()!.window! : 0)
+  const filled = () => Math.min(barCells(), Math.round(share() * barCells()))
+  return (
+    <Show when={now()} fallback={
+      <text fg={theme().textMuted} width={props.width - 2} wrapMode="word">
+        {sessionID(props.api) ? "  Nothing used yet. This chat has no answer so far." : "  No chat is open, so nothing is used yet."}
+      </text>
+    }>
+      {(now) => (
+        <>
+          <text fg={theme().text} wrapMode="none"><b>{"  Context of this chat"}</b></text>
+          <Show when={now().window}>
+            <box flexDirection="row" height={1} flexShrink={0} paddingLeft={2}>
+              <text fg={theme().primary} wrapMode="none">{"█".repeat(filled())}</text>
+              <text fg={theme().border} wrapMode="none">{"░".repeat(barCells() - filled())}</text>
+              <text fg={theme().text} wrapMode="none">{` ${Math.round(share() * 100)}% used`}</text>
+            </box>
+          </Show>
+          <box height={1} flexShrink={0} />
+          <Facts api={props.api} width={props.width} facts={[
+            { name: "Tokens used", value: count(now().tokens) },
+            { name: "Window", value: now().window ? `${count(now().window!)} tokens` : "not known" },
+            { name: "Model", value: now().model },
+            { name: "Cost", value: now().cost },
+          ]} />
+        </>
+      )}
+    </Show>
+  )
+}
+
+function Menu(props: { api: TuiPluginApi; state: State }) {
+  const { api, state } = props
+  const { tab, focus, query, index } = state
+  const size = useTerminalDimensions()
+  const theme = () => api.theme.current
+  const prompt = createMemo(() => {
+    state.looks()
+    return readPrompt(api) ?? configModel(api)
+  })
+  const all = createRows(api, state, prompt)
+  const rows = createMemo(() => visible(all(), query()) as Row[])
+  // The list can lose a row while the menu is open, for example with another theme.
+  const pointer = () => move(index(), 0, rows().length)
+  const current = () => rows()[pointer()]
+  // Enter acts on the row as soon as it was chosen, by moving to it or by typing its name. Not
+  // before, so that a second Enter after "/config" changes nothing.
+  const chosen = () => focus() === "list" || (focus() === "search" && query() !== "")
+
+  // The line, the tabs, the search field and the empty rows between them take 5, the hint 2.
+  const height = () => Math.max(3, size().height - 7)
+  const shown = createMemo((before: { start: number }) =>
+    windowOf(pointer(), rows().length, height(), before.start), { start: 0 })
+  const column = createMemo(() => valueColumn(size().width, all()))
+  // The same for every tab and every search, so the hint row stays where it is.
+  const bodyRows = () => Math.min(all().length, height()) + 2
+
+  const change = () => {
+    const row = current()
+    if (row?.opens) runAndReturn(api, state, row.opens)
+    else row?.set?.(nextValue(row)!)
+    state.lookAgain()
+  }
+  const search = (text: string) => {
+    state.setQuery(text)
+    state.setFocus("search")
+    state.setIndex(0)
+  }
+  const switchTab = (by: number) => {
+    const next = tabs[(tabs.indexOf(tab()) + by + tabs.length) % tabs.length]
+    state.setTab(next)
+    state.setFocus("tabs")
+  }
+  const step = (by: number) => {
+    if (focus() === "list" && by < 0 && pointer() === 0) return state.setFocus("search")
+    if (focus() === "list") return state.setIndex(move(pointer(), by, rows().length))
+    if (focus() === "search") return state.setFocus(by < 0 ? "tabs" : rows().length ? "list" : "search")
+    if (by > 0 && tab() === "Config") state.setFocus("search")
+  }
+
+  // Answers whether the key was used. Escape and ctrl+c are left to the program, which closes
+  // the menu and gives the keys back to the prompt box.
+  const press = (key: { name: string; sequence: string; ctrl: boolean; meta: boolean; shift: boolean; super?: boolean }) => {
+    state.setProblem("")
+    if (key.ctrl && (key.name === "n" || key.name === "p")) return step(key.name === "n" ? 1 : -1), true
+    if (key.ctrl || key.meta || key.super) return false
+    const typing = tab() === "Config" && focus() === "search" && query() !== ""
+    switch (key.name) {
+      case "escape":
+        if (tab() !== "Config" || !query()) return false
+        search("")
+        return true
+      case "tab":
+        switchTab(key.shift ? -1 : 1)
+        return true
+      case "left":
+      case "right":
+        if (!typing) switchTab(key.name === "left" ? -1 : 1)
+        return true
+      case "up":
+      case "down":
+        step(key.name === "up" ? -1 : 1)
+        return true
+      case "pageup":
+      case "pagedown":
+        if (focus() === "list") state.setIndex(move(pointer(), key.name === "pageup" ? -height() : height(), rows().length))
+        return true
+      case "home":
+      case "end":
+        if (focus() === "list") state.setIndex(key.name === "home" ? 0 : move(rows().length, 0, rows().length))
+        return true
+      case "return":
+      case "space":
+        if (tab() !== "Config") return true
+        if (key.name === "space" && typing) search(query() + " ")
+        else if (chosen()) change()
+        else step(1)
+        return true
+      case "backspace":
+        if (tab() === "Config") search([...query()].slice(0, -1).join(""))
+        return true
+    }
+    if (tab() !== "Config" || !key.sequence || /\p{C}/u.test(key.sequence)) return false
+    search(query() + key.sequence)
+    return true
+  }
+  // Last in line, so everything else that listens for keys still hears them.
+  onCleanup(api.keymap.intercept("key", ({ event, consume }) => { if (press(event)) consume() }, { priority: -1 }))
+
+  const hint = () => {
+    const out = tab() === "Config" && query() ? "esc to clear" : "esc to go back"
+    if (tab() !== "Config") return ["←/→ to switch tabs", out]
+    if (focus() === "tabs") return ["↓ to navigate", "←/→ to switch tabs", out]
+    if (!chosen()) return ["↓ to navigate", "↑ to switch tabs", out]
+    const row = current()
+    if (!row) return [out]
+    const act = row.opens ? "enter to open" : "enter to change"
+    return [focus() === "list" ? "↑↓ to navigate" : "↓ to navigate", act, out, ...(row.note ? [row.note] : [])]
+  }
+
+  const Tab = (tabProps: { name: (typeof tabs)[number] }) => {
+    const active = () => tab() === tabProps.name
+    const back = () => (focus() === "tabs" ? theme().primary : theme().text)
+    return (
+      <text fg={active() ? theme().background : theme().text} bg={active() ? back() : "transparent"} wrapMode="none">
+        <Show when={active()} fallback={` ${tabProps.name} `}><b>{` ${tabProps.name} `}</b></Show>
+      </text>
+    )
+  }
+
+  const Setting = (rowProps: { row: Row; at: number }) => {
+    const pointed = () => rowProps.at === pointer()
+    const lit = () => pointed() && chosen()
+    return (
+      <box flexDirection="row" height={1} flexShrink={0}>
+        <text width={4} flexShrink={0} fg={lit() ? theme().primary : theme().textMuted}>{pointed() ? "  ❯ " : "    "}</text>
+        <text width={column() - 4} flexShrink={0} fg={lit() ? theme().primary : theme().text} wrapMode="none">
+          {fit(rowProps.row.name, nameRoom(column()))}
+        </text>
+        <text fg={lit() ? theme().primary : theme().textMuted} wrapMode="none">
+          {fit(rowProps.row.value, size().width - column() - 2)}
+        </text>
+      </box>
+    )
+  }
+
+  const More = (moreProps: { text: string }) => (
+    <text fg={theme().textMuted} flexShrink={0} wrapMode="none">{`    ${moreProps.text}`}</text>
+  )
+
+  return (
+    // Over the whole screen, like the menu this one is modelled on. The program's frame for
+    // dialogs is narrower, centred, and starts a quarter down the screen.
+    <box position="absolute" alignSelf="center" top={-size().height / 4} width={size().width} height={size().height}
+      flexDirection="column" backgroundColor={theme().background}>
+      <text fg={theme().text} flexShrink={0} wrapMode="none">{"▔".repeat(size().width)}</text>
+      <box flexDirection="row" height={1} flexShrink={0} paddingLeft={2} gap={1}>
+        <text fg={theme().text} wrapMode="none"><b>Settings</b></text>
+        <For each={tabs}>{(name) => <Tab name={name} />}</For>
+      </box>
+      <box height={1} flexShrink={0} />
+      <box height={bodyRows()} flexShrink={0} flexDirection="column">
+        <Show when={tab() === "Config"}>
+          <box flexDirection="row" height={1} flexShrink={0} paddingLeft={2}>
+            <text fg={theme().accent} width={2} flexShrink={0}>{"⌕"}</text>
+            <Show when={query()} fallback={<text fg={theme().textMuted} wrapMode="none">Search settings…</text>}>
+              <text fg={theme().text} wrapMode="none">{query()}</text>
+              <Show when={focus() === "search"}><text bg={theme().text}>{" "}</text></Show>
+            </Show>
+          </box>
+          <box height={1} flexShrink={0} />
+          <Show when={shown().start > 0}><More text={`↑ ${shown().start} more`} /></Show>
+          <Index each={rows().slice(shown().start, shown().end)}>
+            {(row, at) => <Setting row={row()} at={shown().start + at} />}
+          </Index>
+          <Show when={shown().more > 0}><More text={`↓ ${shown().more} more`} /></Show>
+          <Show when={rows().length === 0}><More text={fit(`No setting has "${query()}" in its name.`, size().width - 6)} /></Show>
+        </Show>
+        <Show when={tab() === "Status"}>
+          <Facts api={api} width={size().width} facts={statusFacts(api, state, prompt(), size().width - 24)} />
+        </Show>
+        <Show when={tab() === "Usage"}><Usage api={api} width={size().width} /></Show>
+      </box>
+      <box height={1} flexShrink={0} />
+      <text fg={state.problem() ? theme().error : theme().textMuted} flexShrink={0} wrapMode="none">
+        {`  ${hintRow(state.problem() ? [state.problem()] : hint(), size().width - 4)}`}
+      </text>
+    </box>
+  )
+}
+
+export default {
+  id: "green-code-config",
+  async tui(api) {
+    const state = createRoot((dispose) => {
+      api.lifecycle.onDispose(dispose)
+      return createState(api)
+    })
+    applyNotices(api)
+    api.keymap.registerLayer({
+      commands: [{
+        namespace: "palette",
+        name: "green-code.config",
+        title: "Settings",
+        desc: "Change how green-code looks and works",
+        category: "green-code",
+        slashName: "config",
+        slashAliases: ["settings"],
+        run: () => {
+          state.reset()
+          openMenu(api, state)
+        },
+      }],
+    })
+  },
+} satisfies TuiPluginModule
