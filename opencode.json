@@ -24,7 +24,8 @@
     }
   },
   "enabled_providers": [
-    "ollama"
+    "ollama",
+    "{env:GREEN_CODE_VENICE}"
   ],
   "model": "ollama/qwen4-2bit",
   "provider": {

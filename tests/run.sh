@@ -64,6 +64,7 @@ fi
 [[ -z ${OPENCODE_RECORD:-} ]] || echo "${OPENCODE_DISABLE_AUTOUPDATE-unset}" > "$OPENCODE_RECORD-update"
 [[ -z ${OPENCODE_RECORD:-} ]] || echo "${GREEN_CODE_MEMORY-unset}" > "$OPENCODE_RECORD-memory"
 [[ -z ${OPENCODE_RECORD:-} ]] || echo "${GREEN_CODE_CHECK_RULE-unset}" > "$OPENCODE_RECORD-check"
+[[ -z ${OPENCODE_RECORD:-} ]] || echo "${GREEN_CODE_VENICE-unset}" > "$OPENCODE_RECORD-venice"
 # Whether it may ask a stronger model: yes only when the number is its own.
 if [[ -n ${OPENCODE_RECORD:-} ]]; then
     ultra=${GREEN_CODE_ULTRA-unset}
@@ -87,7 +88,7 @@ print(json.dumps({
     "permission": {"external_directory": "allow", "read": "allow"},
     "mcp": {"chrome": {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"],
                        "enabled": False, "timeout": 120000}},
-    "enabled_providers": ["deepthought"],
+    "enabled_providers": ["deepthought", "{env:GREEN_CODE_VENICE}"],
     "model": "deepthought/" + default,
     "provider": {"deepthought": {
         "name": "Deep Thought",
@@ -196,6 +197,8 @@ green-code run --help' "$out"
     has "$word: standard input" 'some-command | green-code run --stdin "explain this"' "$out"
     has "$word: settings" 'green-code settings auto-approve on|off' "$out"
     has "$word: project-check setting" 'green-code settings project-check on|off' "$out"
+    has "$word: venice setting" 'green-code settings venice on|off' "$out"
+    has "$word: how to add the Venice key" 'green-code auth login --provider venice' "$out"
     has "$word: project-check result" 'With project-check on, it runs green-code check on its change first and lists the result under Verified.' "${out//$'\n'/ }"
     not_started "$word: opencode stays closed"
 done
@@ -327,7 +330,8 @@ rm -f "$record-input" "$box/task.txt" "$box/idle"
 echo 'The settings'
 launch '' settings
 same 'settings: when nothing is set' '0 auto-approve  on
-project-check  off' "$rc $out"
+project-check  off
+venice  off' "$rc $out"
 not_started 'settings: opencode stays closed'
 launch '' settings auto-approve off
 same 'off: status' 0 "$rc"
@@ -339,7 +343,8 @@ same 'off: file mode' '-rw-------' "$(mode "$settings/auto-approve")"
 same 'off: folder mode' 'drwx------' "$(mode "$settings")"
 launch '' settings
 same 'settings: shows off' 'auto-approve  off
-project-check  off' "$out"
+project-check  off
+venice  off' "$out"
 not_started 'settings after auto-approve off: opencode stays closed'
 launch '' run 'fix the test'
 has 'off, run: no --auto' 'args: [run] [fix the test]' "$(recorded)"
@@ -362,7 +367,7 @@ same 'no value: status' 1 "$rc"
 not_started 'no value: opencode stays closed'
 launch '' settings colour blue
 same 'an unknown setting: status' 1 "$rc"
-same 'an unknown setting: says which there are' 'There is no such setting. The settings are auto-approve and project-check.' "$out"
+same 'an unknown setting: says which there are' 'There is no such setting. The settings are auto-approve, project-check and venice.' "$out"
 not_started 'an unknown setting: opencode stays closed'
 if [[ -e $settings/colour ]]; then fail 'an unknown setting was saved'; else pass; fi
 rm -rf "$settings"
@@ -390,7 +395,8 @@ same 'project-check on: file mode' '-rw-------' "$(mode "$settings/project-check
 same 'project-check on: folder mode' 'drwx------' "$(mode "$settings")"
 launch '' settings
 same 'settings: shows project-check on' '0 auto-approve  on
-project-check  on' "$rc $out"
+project-check  on
+venice  off' "$rc $out"
 not_started 'settings after project-check on: opencode stays closed'
 check_rule 'project-check on' "$repo/check-rule.md"
 check_rule 'project-check on, caller names a file' "$repo/check-rule.md" GREEN_CODE_CHECK_RULE=/etc/hostname
@@ -414,7 +420,8 @@ not_started 'project-check off: opencode stays closed'
 same 'project-check off: saved' off "$(cat "$settings/project-check")"
 launch '' settings
 same 'settings: shows project-check off' '0 auto-approve  on
-project-check  off' "$rc $out"
+project-check  off
+venice  off' "$rc $out"
 not_started 'settings after project-check off: opencode stays closed'
 check_rule 'project-check off' unset
 check_rule 'project-check off, caller names a file' unset GREEN_CODE_CHECK_RULE=/etc/hostname
@@ -427,6 +434,72 @@ check_rule 'project-check with a space at the end' "$repo/check-rule.md"
 printf 'on\noff\n' > "$settings/project-check"
 check_rule 'project-check reads only the first line' "$repo/check-rule.md"
 rm -f "$record-check"
+rm -rf "$settings"
+
+echo 'The venice setting'
+# provider LABEL EXPECTED [NAME=VALUE ...]: which other provider the engine is told of on each path.
+provider() {
+    local label=$1 expected=$2 words
+    shift 2
+    for words in '' 'run hello' serve 'attach http://127.0.0.1:4096' 'auth login --provider venice' 'models venice'; do
+        rm -f "$record" "$record-venice"
+        # shellcheck disable=SC2086
+        (cd "$box/project" && in_box "$@" "$shell" "$launcher" $words < /dev/null > /dev/null 2>&1)
+        same "$label: green-code $words" "$expected" "$(cat "$record-venice" 2>/dev/null || echo 'opencode was not started')"
+    done
+}
+provider 'nothing set' unset
+provider 'nothing set, caller names a provider' unset GREEN_CODE_VENICE=opencode
+launch '' settings venice on
+same 'venice on: status' 0 "$rc"
+same 'venice on: message' 'venice is on. The models of your Venice AI account are listed with the others.
+A chat with one of them is sent to Venice AI and is paid for there.
+To add your key, once: green-code auth login --provider venice
+It takes effect the next time green-code starts.' "$out"
+not_started 'venice on: opencode stays closed'
+same 'venice on: saved' on "$(cat "$settings/venice")"
+same 'venice on: file mode' '-rw-------' "$(mode "$settings/venice")"
+same 'venice on: folder mode' 'drwx------' "$(mode "$settings")"
+launch '' settings
+same 'settings: shows venice on' '0 auto-approve  on
+project-check  off
+venice  on' "$rc $out"
+not_started 'settings after venice on: opencode stays closed'
+provider 'venice on' venice
+provider 'venice on, caller names another provider' venice GREEN_CODE_VENICE=opencode
+launch '' run hello
+same 'venice on: run keeps its arguments' 'args: [run] [--auto] [hello]' "$(recorded | head -n 1)"
+same 'venice on: run stays quiet' '' "$out"
+launch '' auth login --provider venice
+same 'venice on: the key prompt of the engine is reached as typed' 'args: [auth] [login] [--provider] [venice]' "$(recorded | head -n 1)"
+for words in 'venice maybe' venice; do
+    # shellcheck disable=SC2086
+    launch '' settings $words
+    same "settings $words: status" 1 "$rc"
+    same "settings $words: says how" 'Use it like this: green-code settings venice on
+It can be on or off.' "$out"
+    same "settings $words: the setting stays" on "$(cat "$settings/venice")"
+    not_started "settings $words: opencode stays closed"
+done
+launch '' settings venice off
+same 'venice off: status' 0 "$rc"
+same 'venice off: message' 'venice is off. The models of Venice AI are not listed.
+It takes effect the next time green-code starts.' "$out"
+not_started 'venice off: opencode stays closed'
+same 'venice off: saved' off "$(cat "$settings/venice")"
+launch '' settings
+same 'settings: shows venice off' '0 auto-approve  on
+project-check  off
+venice  off' "$rc $out"
+provider 'venice off' unset
+provider 'venice off, caller names a provider' unset GREEN_CODE_VENICE=venice
+for value in ON yes venice opencode ''; do
+    printf '%s' "$value" > "$settings/venice"
+    provider "venice file holds '$value'" unset
+done
+printf 'on\noff\n' > "$settings/venice"
+provider 'venice reads only the first line' venice
+rm -f "$record-venice"
 rm -rf "$settings"
 
 launch '' "$box/project"
@@ -1432,6 +1505,8 @@ import json, sys
 repo = sys.argv[1]
 config = json.load(open(repo + "/opencode.json"))
 assert config["instructions"] == ["{env:GREEN_CODE_HOME}/rules.md", "{env:GREEN_CODE_CHECK_RULE}"], config.get("instructions")
+# Our own models, and one more provider only when the launcher names it.
+assert config["enabled_providers"] == ["ollama", "{env:GREEN_CODE_VENICE}"], config.get("enabled_providers")
 assert config["formatter"] == {}, config.get("formatter")
 # Without these two, a start without --auto, such as "green-code serve", stops at
 # every file outside the project folder and at every .env file.

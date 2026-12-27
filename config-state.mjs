@@ -56,6 +56,11 @@ export function parseProjectCheck(text) {
   return firstLine(text) === "on" ? "on" : "off"
 }
 
+// Like the launcher reads its file "venice": the models of Venice AI are listed only for the word on.
+export function parseVenice(text) {
+  return firstLine(text) === "on" ? "on" : "off"
+}
+
 export function fit(text, max) {
   if (cells(text) <= max) return text
   if (max < 1) return ""

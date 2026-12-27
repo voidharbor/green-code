@@ -7,7 +7,7 @@ import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createRoot, createSignal, For, Index, onCleanup, Show, untrack } from "solid-js"
 import {
   clean, createEffortWatch, effortChoices, fit, helperEffort, hintRow, lastUsage, move, nameRoom, nextValue, onMessageMs,
-  parseAutoApprove, parseProjectCheck, stepsTo, valueColumn, visible, windowOf,
+  parseAutoApprove, parseProjectCheck, parseVenice, stepsTo, valueColumn, visible, windowOf,
 } from "./config-state.mjs"
 import { lookFor, looks, mascotChoices, shortPath } from "./look-state.mjs"
 
@@ -106,6 +106,7 @@ function createState(api: TuiPluginApi) {
   const [index, setIndex] = createSignal(0)
   const autoApprove = createSetting("auto-approve", parseAutoApprove)
   const projectCheck = createSetting("project-check", parseProjectCheck)
+  const venice = createSetting("venice", parseVenice)
   const [servers, setServers] = createSignal<Servers>({})
   const [starting, setStarting] = createSignal(false)
   const [problem, setProblem] = createSignal("")
@@ -134,7 +135,7 @@ function createState(api: TuiPluginApi) {
     setProblem("")
   }
   return {
-    tab, setTab, focus, setFocus, query, setQuery, index, setIndex, autoApprove, projectCheck,
+    tab, setTab, focus, setFocus, query, setQuery, index, setIndex, autoApprove, projectCheck, venice,
     servers, refreshServers, starting, setStarting, looks, lookAgain, problem, setProblem, tell, reset,
     effortWatch: createEffortWatch(helpersReady),
   }
@@ -143,6 +144,7 @@ function createState(api: TuiPluginApi) {
 function openMenu(api: TuiPluginApi, state: State) {
   state.autoApprove.refresh()
   state.projectCheck.refresh()
+  state.venice.refresh()
   state.refreshServers().catch(() => {})
   state.lookAgain()
   api.ui.dialog.replace(() => <Menu api={api} state={state} />)
@@ -426,6 +428,7 @@ function createRows(api: TuiPluginApi, state: State, prompt: () => Prompt | unde
     return [
       setting("Auto-approve permissions", state.autoApprove),
       setting("Check changes against the whole project", state.projectCheck),
+      setting("List the models of Venice AI", state.venice),
       picker("Model", prompt()?.name ?? "none", "model.list"),
       ...effort(),
       picker("Terminal look", lookFor(theme)?.title ?? "custom", "green-code.look"),
@@ -505,6 +508,7 @@ function statusFacts(api: TuiPluginApi, state: State, prompt: Prompt | undefined
     { name: "Folder", value: shortPath(api.state.path.directory || process.cwd(), homedir(), max) },
     { name: "Auto-approve", value: settingNow(process.argv.includes("--auto"), state.autoApprove.value()) },
     { name: "Project check", value: settingNow(!!process.env.GREEN_CODE_CHECK_RULE, state.projectCheck.value()) },
+    { name: "Venice AI models", value: settingNow(!!process.env.GREEN_CODE_VENICE, state.venice.value()) },
     { name: "MCP servers", value: servers.map(([name, { status }]) => `${name} ${serverWords[status] ?? status}`).join(", ") || "none" },
     { name: "Settings folder", value: shortPath(settingsFolder, homedir(), max) },
   ]
