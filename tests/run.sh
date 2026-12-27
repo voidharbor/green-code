@@ -530,6 +530,7 @@ assert config["formatter"] == {}, config.get("formatter")
 assert config["permission"] == {"external_directory": "allow", "read": "allow"}, config.get("permission")
 assert config["provider"]["ollama"]["options"]["headers"] == {"X-Green-Code-Agent": "{env:GREEN_CODE_AGENT}"}
 rules = open(repo + "/rules.md").read()
+assert "Your name is green-code." in rules, "the name is missing"
 lines = [line.strip() for line in rules.splitlines()]
 start = lines.index("HAND-OFF")
 assert lines[start + 1] == "Changed:", lines[start + 1]
