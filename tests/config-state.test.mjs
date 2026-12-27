@@ -9,6 +9,7 @@ import {
   move,
   nextValue,
   parseAutoApprove,
+  parseProjectCheck,
   stepsTo,
   valueColumn,
   visible,
@@ -106,6 +107,11 @@ test("nextValue has nothing for a row that opens a list", () => {
 test("parseAutoApprove is off only for the word off", () => {
   for (const text of ["off", "off\n", "  off  \n", "\toff", "off\nmore"]) assert.equal(parseAutoApprove(text), "off", text)
   for (const text of ["on", "", "\noff", "offf", "of f", "no", "OFF", "Off\r\n", "off\r\n", undefined, null, 0]) assert.equal(parseAutoApprove(text), "on", String(text))
+})
+
+test("parseProjectCheck is on only for the word on", () => {
+  for (const text of ["on", "on\n", " on \t", "on\noff"]) assert.equal(parseProjectCheck(text), "on", text)
+  for (const text of ["off", "ON", "", "yes", "\non", "on off", "on\r\n", undefined, 1]) assert.equal(parseProjectCheck(text), "off", String(text))
 })
 
 test("fit shortens with one ellipsis", () => {

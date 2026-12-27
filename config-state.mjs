@@ -42,12 +42,18 @@ export function nextValue(row) {
   return values[(values.indexOf(row?.value) + 1) % values.length]
 }
 
-// The launcher reads only the first line of its file.
+// Like the launcher, read the first line and drop spaces and tabs at its ends.
+function firstLine(text) {
+  if (typeof text !== "string") return ""
+  return text.split("\n", 1)[0].replace(/^[ \t]+|[ \t]+$/g, "")
+}
+
 export function parseAutoApprove(text) {
-  // The same reading as the launcher: the first line, spaces and tabs at its ends dropped,
-  // and only the exact word off switches it off.
-  const [line] = typeof text === "string" ? text.split("\n") : [""]
-  return line.replace(/^[ \t]+|[ \t]+$/g, "") === "off" ? "off" : "on"
+  return firstLine(text) === "off" ? "off" : "on"
+}
+
+export function parseProjectCheck(text) {
+  return firstLine(text) === "on" ? "on" : "off"
 }
 
 export function fit(text, max) {

@@ -52,6 +52,11 @@ green-code: a coding helper that runs in your terminal.
                                   on: the model edits files and runs commands
                                   without asking. That is what you get when
                                   nothing is set. off: it asks first
+  green-code settings project-check on|off
+                                  on: after its edits the model runs
+                                  green-code check on its own change.
+                                  off: it does not. That is what you get
+                                  when nothing is set
   green-code help                 show this text
 
 For a program or another agent that drives green-code:
@@ -69,7 +74,8 @@ Code, Codex and Gemini are recognised without it.
 
 The model follows rules.md in the green-code folder. After a task that changed
 files, its last message ends with a note that starts with the line HAND-OFF and
-lists Changed, Verified, Not done and Next.
+lists Changed, Verified, Not done and Next. With project-check on, it runs
+green-code check on its change first and lists the result under Verified.
 
 Inside green-code, /chrome turns the browser tools on and off, and /mcps does
 the same for every other MCP server. /effort or Ctrl+T switches the effort: fast
@@ -220,7 +226,7 @@ make_config() {
     [[ -n $first ]] || return 1
     [[ $names == *" $default "* ]] || default=$first
     # shellcheck disable=SC2016
-    printf '{"$schema": "https://opencode.ai/config.json", "plugin": ["./local-sampling.mjs"], "instructions": ["{env:GREEN_CODE_HOME}/rules.md"], "formatter": {}, "permission": {"external_directory": "allow", "read": "allow"}, "mcp": {"chrome": {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"], "enabled": false, "timeout": 120000}}, "enabled_providers": ["deepthought"], "model": "deepthought/%s", "provider": {"deepthought": {"name": "Deep Thought", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "%s/v1", "apiKey": "{file:./token}", "headers": {"X-Green-Code-Agent": "{env:GREEN_CODE_AGENT}"}}, "models": {%s}}}}\n' \
+    printf '{"$schema": "https://opencode.ai/config.json", "plugin": ["./local-sampling.mjs"], "instructions": ["{env:GREEN_CODE_HOME}/rules.md", "{env:GREEN_CODE_CHECK_RULE}"], "formatter": {}, "permission": {"external_directory": "allow", "read": "allow"}, "mcp": {"chrome": {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"], "enabled": false, "timeout": 120000}}, "enabled_providers": ["deepthought"], "model": "deepthought/%s", "provider": {"deepthought": {"name": "Deep Thought", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "%s/v1", "apiKey": "{file:./token}", "headers": {"X-Green-Code-Agent": "{env:GREEN_CODE_AGENT}"}}, "models": {%s}}}}\n' \
         "$default" "$server" "$models"
 }
 
@@ -450,21 +456,32 @@ find_agent() {
 }
 
 settings_command() {
-    local choice=
+    local choice= check=
     if [[ $# -eq 0 ]]; then
         [[ ! -r $settings/auto-approve ]] || read -r choice < "$settings/auto-approve" || true
         [[ $choice == off ]] || choice=on
+        [[ ! -f $settings/project-check ]] || read -r check 2> /dev/null < "$settings/project-check" || true
+        [[ $check == on ]] || check=off
         printf 'auto-approve  %s\n' "$choice"
+        printf 'project-check  %s\n' "$check"
         return 0
     fi
-    [[ $1 == auto-approve ]] || die 'There is no such setting. The only setting is auto-approve.'
+    [[ $1 == auto-approve || $1 == project-check ]] || die 'There is no such setting. The settings are auto-approve and project-check.'
     if [[ $# -ne 2 ]] || [[ $2 != on && $2 != off ]]; then
-        die 'Use it like this: green-code settings auto-approve on' 'It can be on or off.'
+        die "Use it like this: green-code settings $1 on" 'It can be on or off.'
     fi
     mkdir -p -- "$settings"
     chmod 700 "$settings"
-    printf '%s\n' "$2" | save auto-approve
-    if [[ $2 == on ]]; then
+    printf '%s\n' "$2" | save "$1"
+    if [[ $1 == project-check ]]; then
+        if [[ $2 == on ]]; then
+            printf '%s\n' 'project-check is on. After its edits the model runs green-code check on its own change,' \
+                'which can take from 20 seconds to a few minutes. It takes effect the next time green-code starts.'
+        else
+            printf '%s\n' 'project-check is off. The model does not run green-code check by itself.' \
+                'It takes effect the next time green-code starts.'
+        fi
+    elif [[ $2 == on ]]; then
         printf '%s\n' 'auto-approve is on. The model edits files and runs commands without asking.'
     else
         printf '%s\n' 'auto-approve is off. The model asks before it edits a file, runs a command,' \
@@ -518,7 +535,7 @@ own_title() {
 }
 
 launch() {
-    local auto=--auto choice=
+    local auto=--auto choice= check=
     # exec skips the EXIT trap.
     cleanup
     umask "$caller_umask"
@@ -540,6 +557,12 @@ launch() {
     # green-code is written for one version of the engine. Left alone, the full screen
     # view replaces the engine with a newer one, for every program on the computer.
     export OPENCODE_DISABLE_AUTOUPDATE=1
+    # The engine reads this file as instructions. Never let the caller name it.
+    unset GREEN_CODE_CHECK_RULE
+    [[ ! -f $settings/project-check ]] || read -r check 2> /dev/null < "$settings/project-check" || true
+    if [[ $check == on ]]; then
+        export GREEN_CODE_CHECK_RULE="$app_dir/check-rule.md"
+    fi
     # The kit that "green-code import" writes loads the file this names as instructions for
     # the model. Only green-code may decide that, so one that came in from outside is dropped.
     unset GREEN_CODE_MEMORY

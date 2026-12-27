@@ -1,13 +1,13 @@
 /** @jsxImportSource @opentui/solid */
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import type { TuiPluginApi, TuiPluginModule } from "@opencode-ai/plugin/tui"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createRoot, createSignal, For, Index, onCleanup, Show, untrack } from "solid-js"
 import {
-  clean, effortChoices, fit, hintRow, lastUsage, move, nameRoom, nextValue, parseAutoApprove, stepsTo, valueColumn, visible,
-  windowOf,
+  clean, effortChoices, fit, hintRow, lastUsage, move, nameRoom, nextValue, parseAutoApprove, parseProjectCheck, stepsTo,
+  valueColumn, visible, windowOf,
 } from "./config-state.mjs"
 import { lookFor, looks, mascotChoices, shortPath } from "./look-state.mjs"
 
@@ -33,22 +33,27 @@ const local = ["ollama", "deepthought"]
 const nextFrameMs = 60
 
 const settingsFolder = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "green-code")
-const autoApproveFile = join(settingsFolder, "auto-approve")
 
-function readAutoApprove() {
-  try {
-    return parseAutoApprove(readFileSync(autoApproveFile, "utf8"))
-  } catch {
-    return parseAutoApprove("")
+function createSetting(name: string, parse: (text: string) => string) {
+  const file = join(settingsFolder, name)
+  const read = () => {
+    try {
+      return parse(readFileSync(file, "utf8"))
+    } catch {
+      return parse("")
+    }
   }
-}
-
-// In one step, like the launcher does it: a start at the same moment never reads half a file.
-function writeAutoApprove(value: string) {
-  mkdirSync(settingsFolder, { recursive: true, mode: 0o700 })
-  const draft = `${autoApproveFile}.${process.pid}`
-  writeFileSync(draft, `${value}\n`, { mode: 0o600 })
-  renameSync(draft, autoApproveFile)
+  const [value, setValue] = createSignal(read())
+  const refresh = () => setValue(read())
+  // In one step, like the launcher does it: a start at the same moment never reads half a file.
+  const save = (next: string) => {
+    mkdirSync(settingsFolder, { recursive: true, mode: 0o700 })
+    chmodSync(settingsFolder, 0o700)
+    const draft = `${file}.${process.pid}`
+    writeFileSync(draft, `${next}\n`, { mode: 0o600, flag: "wx" })
+    renameSync(draft, file)
+  }
+  return { value, refresh, save }
 }
 
 const plain = (node: any) => (typeof node?.plainText === "string" ? node.plainText.trim() : "")
@@ -92,7 +97,8 @@ function createState(api: TuiPluginApi) {
   const [focus, setFocus] = createSignal<"tabs" | "search" | "list">("search")
   const [query, setQuery] = createSignal("")
   const [index, setIndex] = createSignal(0)
-  const [autoApprove, setAutoApprove] = createSignal(readAutoApprove())
+  const autoApprove = createSetting("auto-approve", parseAutoApprove)
+  const projectCheck = createSetting("project-check", parseProjectCheck)
   const [servers, setServers] = createSignal<Servers>({})
   const [starting, setStarting] = createSignal(false)
   const [problem, setProblem] = createSignal("")
@@ -121,13 +127,14 @@ function createState(api: TuiPluginApi) {
     setProblem("")
   }
   return {
-    tab, setTab, focus, setFocus, query, setQuery, index, setIndex, autoApprove, setAutoApprove,
+    tab, setTab, focus, setFocus, query, setQuery, index, setIndex, autoApprove, projectCheck,
     servers, refreshServers, starting, setStarting, looks, lookAgain, problem, setProblem, tell, reset,
   }
 }
 
 function openMenu(api: TuiPluginApi, state: State) {
-  state.setAutoApprove(readAutoApprove())
+  state.autoApprove.refresh()
+  state.projectCheck.refresh()
   state.refreshServers().catch(() => {})
   state.lookAgain()
   api.ui.dialog.replace(() => <Menu api={api} state={state} />)
@@ -245,6 +252,21 @@ function openLook(api: TuiPluginApi) {
 }
 
 function createRows(api: TuiPluginApi, state: State, prompt: () => Prompt | undefined) {
+  const setting = (name: string, choice: ReturnType<typeof createSetting>): Row => ({
+    name,
+    value: choice.value(),
+    values: onOff,
+    note: "takes effect at the next start",
+    set: (value) => {
+      try {
+        choice.save(value)
+      } catch {
+        state.tell("This could not be saved. The settings folder cannot be written to.")
+      }
+      choice.refresh()
+    },
+  })
+
   // A row for one saved key of the program. `stored` says what the program keeps for each word.
   const saved = (name: string, key: string, stored: Record<string, unknown>, fallback: string): Row => {
     const values = Object.keys(stored)
@@ -323,20 +345,8 @@ function createRows(api: TuiPluginApi, state: State, prompt: () => Prompt | unde
     state.looks()
     const theme = api.theme.selected
     return [
-      {
-        name: "Auto-approve permissions",
-        value: state.autoApprove(),
-        values: onOff,
-        note: "takes effect at the next start",
-        set: (value) => {
-          try {
-            writeAutoApprove(value)
-          } catch {
-            state.tell("This could not be saved. The settings folder cannot be written to.")
-          }
-          state.setAutoApprove(readAutoApprove())
-        },
-      },
+      setting("Auto-approve permissions", state.autoApprove),
+      setting("Check changes against the whole project", state.projectCheck),
       picker("Model", prompt()?.name ?? "none", "model.list"),
       ...effort(),
       picker("Terminal look", lookFor(theme)?.title ?? "custom", "green-code.look"),
@@ -399,10 +409,10 @@ const serverWords: Record<string, string> = {
   needs_client_registration: "needs to be set up",
 }
 
-function autoApproveNow(state: State) {
-  // What the launcher asked for at this start.
-  const now = process.argv.includes("--auto") ? "on" : "off"
-  return state.autoApprove() === now ? now : `${now}, and ${state.autoApprove()} from the next start on`
+// What the launcher asked for at this start, and what it will ask for next time.
+function settingNow(on: boolean, saved: string) {
+  const now = on ? "on" : "off"
+  return saved === now ? now : `${now}, and ${saved} from the next start on`
 }
 
 function statusFacts(api: TuiPluginApi, state: State, prompt: Prompt | undefined, max: number): Fact[] {
@@ -414,7 +424,8 @@ function statusFacts(api: TuiPluginApi, state: State, prompt: Prompt | undefined
     { name: "Signed in as", value: process.env.GREEN_CODE_USER || "not signed in" },
     { name: "Model", value: prompt ? prompt.name + provider : "none" },
     { name: "Folder", value: shortPath(api.state.path.directory || process.cwd(), homedir(), max) },
-    { name: "Auto-approve", value: autoApproveNow(state) },
+    { name: "Auto-approve", value: settingNow(process.argv.includes("--auto"), state.autoApprove.value()) },
+    { name: "Project check", value: settingNow(!!process.env.GREEN_CODE_CHECK_RULE, state.projectCheck.value()) },
     { name: "MCP servers", value: servers.map(([name, { status }]) => `${name} ${serverWords[status] ?? status}`).join(", ") || "none" },
     { name: "Settings folder", value: shortPath(settingsFolder, homedir(), max) },
   ]

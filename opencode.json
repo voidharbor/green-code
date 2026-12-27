@@ -4,7 +4,8 @@
     "./local-sampling.mjs"
   ],
   "instructions": [
-    "{env:GREEN_CODE_HOME}/rules.md"
+    "{env:GREEN_CODE_HOME}/rules.md",
+    "{env:GREEN_CODE_CHECK_RULE}"
   ],
   "formatter": {},
   "permission": {

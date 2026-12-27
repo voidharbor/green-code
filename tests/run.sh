@@ -63,6 +63,7 @@ fi
 [[ -z ${OPENCODE_RECORD:-} ]] || echo "$kind" > "$OPENCODE_RECORD-input"
 [[ -z ${OPENCODE_RECORD:-} ]] || echo "${OPENCODE_DISABLE_AUTOUPDATE-unset}" > "$OPENCODE_RECORD-update"
 [[ -z ${OPENCODE_RECORD:-} ]] || echo "${GREEN_CODE_MEMORY-unset}" > "$OPENCODE_RECORD-memory"
+[[ -z ${OPENCODE_RECORD:-} ]] || echo "${GREEN_CODE_CHECK_RULE-unset}" > "$OPENCODE_RECORD-check"
 EOF
 chmod +x "$box/bin/opencode"
 
@@ -75,7 +76,7 @@ server, default, models = sys.argv[1], sys.argv[2], sys.argv[3:]
 print(json.dumps({
     "$schema": "https://opencode.ai/config.json",
     "plugin": ["./local-sampling.mjs"],
-    "instructions": ["{env:GREEN_CODE_HOME}/rules.md"],
+    "instructions": ["{env:GREEN_CODE_HOME}/rules.md", "{env:GREEN_CODE_CHECK_RULE}"],
     "formatter": {},
     "permission": {"external_directory": "allow", "read": "allow"},
     "mcp": {"chrome": {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"],
@@ -188,6 +189,8 @@ green-code run --help' "$out"
     has "$word: hand-off note" 'starts with the line HAND-OFF' "$out"
     has "$word: standard input" 'some-command | green-code run --stdin "explain this"' "$out"
     has "$word: settings" 'green-code settings auto-approve on|off' "$out"
+    has "$word: project-check setting" 'green-code settings project-check on|off' "$out"
+    has "$word: project-check result" 'With project-check on, it runs green-code check on its change first and lists the result under Verified.' "${out//$'\n'/ }"
     not_started "$word: opencode stays closed"
 done
 : > "$control/requests"
@@ -315,18 +318,23 @@ launch 'piped text' serve
 same 'other commands keep their input' 'pipe' "$(input_seen)"
 rm -f "$record-input" "$box/task.txt" "$box/idle"
 
-echo 'The auto-approve setting'
+echo 'The settings'
 launch '' settings
-same 'settings: on when nothing is set' '0 auto-approve  on' "$rc $out"
+same 'settings: when nothing is set' '0 auto-approve  on
+project-check  off' "$rc $out"
+not_started 'settings: opencode stays closed'
 launch '' settings auto-approve off
 same 'off: status' 0 "$rc"
+not_started 'auto-approve off: opencode stays closed'
 has 'off: says what changes' 'auto-approve is off. The model asks before' "$out"
 has 'off: says what happens without a screen' 'the answer is no' "$out"
 same 'off: saved' 'off' "$(cat "$settings/auto-approve")"
 same 'off: file mode' '-rw-------' "$(mode "$settings/auto-approve")"
 same 'off: folder mode' 'drwx------' "$(mode "$settings")"
 launch '' settings
-same 'settings: shows off' 'auto-approve  off' "$out"
+same 'settings: shows off' 'auto-approve  off
+project-check  off' "$out"
+not_started 'settings after auto-approve off: opencode stays closed'
 launch '' run 'fix the test'
 has 'off, run: no --auto' 'args: [run] [fix the test]' "$(recorded)"
 has 'off, run: the model has to ask' 'permission: {"edit": "ask", "bash": "ask", "webfetch": "ask", "external_directory": "ask"}' "$(recorded)"
@@ -334,20 +342,87 @@ launch ''
 has 'off, start: no --auto' 'args: []' "$(recorded)"
 launch '' settings auto-approve on
 has 'on: says so' 'auto-approve is on' "$out"
+not_started 'auto-approve on: opencode stays closed'
 launch '' run 'fix the test'
 has 'on, run: --auto again' 'args: [run] [--auto] [fix the test]' "$(recorded)"
 has 'on, run: nothing asks' 'permission: none' "$(recorded)"
 launch '' settings auto-approve maybe
 same 'a wrong value: status' 1 "$rc"
+not_started 'a wrong value: opencode stays closed'
 has 'a wrong value: says how' 'It can be on or off.' "$out"
 same 'a wrong value: the setting stays' 'on' "$(cat "$settings/auto-approve")"
 launch '' settings auto-approve
 same 'no value: status' 1 "$rc"
+not_started 'no value: opencode stays closed'
 launch '' settings colour blue
 same 'an unknown setting: status' 1 "$rc"
-has 'an unknown setting: says which there are' 'The only setting is auto-approve.' "$out"
-not_started 'settings: opencode stays closed'
+same 'an unknown setting: says which there are' 'There is no such setting. The settings are auto-approve and project-check.' "$out"
+not_started 'an unknown setting: opencode stays closed'
+if [[ -e $settings/colour ]]; then fail 'an unknown setting was saved'; else pass; fi
 rm -rf "$settings"
+
+echo 'The project-check setting'
+# check_rule LABEL EXPECTED [NAME=VALUE ...]: what the engine gets on each path.
+check_rule() {
+    local label=$1 expected=$2 words
+    shift 2
+    for words in '' 'run hello' serve 'attach http://127.0.0.1:4096' 'session list'; do
+        rm -f "$record" "$record-check"
+        # shellcheck disable=SC2086
+        (cd "$box/project" && in_box "$@" "$shell" "$launcher" $words < /dev/null > /dev/null 2>&1)
+        same "$label: green-code $words" "$expected" "$(cat "$record-check" 2>/dev/null || echo 'opencode was not started')"
+    done
+}
+check_rule 'nothing set' unset
+launch '' settings project-check on
+same 'project-check on: status' 0 "$rc"
+same 'project-check on: message' 'project-check is on. After its edits the model runs green-code check on its own change,
+which can take from 20 seconds to a few minutes. It takes effect the next time green-code starts.' "$out"
+not_started 'project-check on: opencode stays closed'
+same 'project-check on: saved' on "$(cat "$settings/project-check")"
+same 'project-check on: file mode' '-rw-------' "$(mode "$settings/project-check")"
+same 'project-check on: folder mode' 'drwx------' "$(mode "$settings")"
+launch '' settings
+same 'settings: shows project-check on' '0 auto-approve  on
+project-check  on' "$rc $out"
+not_started 'settings after project-check on: opencode stays closed'
+check_rule 'project-check on' "$repo/check-rule.md"
+check_rule 'project-check on, caller names a file' "$repo/check-rule.md" GREEN_CODE_CHECK_RULE=/etc/hostname
+launch '' run hello
+same 'project-check on: run keeps its arguments' 'args: [run] [--auto] [hello]' "$(recorded | head -n 1)"
+same 'project-check on: run stays quiet' '' "$out"
+for words in 'project-check maybe' project-check; do
+    # shellcheck disable=SC2086
+    launch '' settings $words
+    same "settings $words: status" 1 "$rc"
+    same "settings $words: says how" 'Use it like this: green-code settings project-check on
+It can be on or off.' "$out"
+    same "settings $words: the setting stays" on "$(cat "$settings/project-check")"
+    not_started "settings $words: opencode stays closed"
+done
+launch '' settings project-check off
+same 'project-check off: status' 0 "$rc"
+same 'project-check off: message' 'project-check is off. The model does not run green-code check by itself.
+It takes effect the next time green-code starts.' "$out"
+not_started 'project-check off: opencode stays closed'
+same 'project-check off: saved' off "$(cat "$settings/project-check")"
+launch '' settings
+same 'settings: shows project-check off' '0 auto-approve  on
+project-check  off' "$rc $out"
+not_started 'settings after project-check off: opencode stays closed'
+check_rule 'project-check off' unset
+check_rule 'project-check off, caller names a file' unset GREEN_CODE_CHECK_RULE=/etc/hostname
+for value in ON yes ''; do
+    printf '%s' "$value" > "$settings/project-check"
+    check_rule "project-check file holds '$value'" unset
+done
+printf 'on \n' > "$settings/project-check"
+check_rule 'project-check with a space at the end' "$repo/check-rule.md"
+printf 'on\noff\n' > "$settings/project-check"
+check_rule 'project-check reads only the first line' "$repo/check-rule.md"
+rm -f "$record-check"
+rm -rf "$settings"
+
 launch '' "$box/project"
 same 'folder' "args: [--auto] [$box/project]
 $local_env" "$(recorded)"
@@ -1331,7 +1406,7 @@ python3 - "$repo" <<'PYTHON'
 import json, sys
 repo = sys.argv[1]
 config = json.load(open(repo + "/opencode.json"))
-assert config["instructions"] == ["{env:GREEN_CODE_HOME}/rules.md"], config.get("instructions")
+assert config["instructions"] == ["{env:GREEN_CODE_HOME}/rules.md", "{env:GREEN_CODE_CHECK_RULE}"], config.get("instructions")
 assert config["formatter"] == {}, config.get("formatter")
 # Without these two, a start without --auto, such as "green-code serve", stops at
 # every file outside the project folder and at every .env file.
@@ -1348,6 +1423,15 @@ for part in ("Verified:", "Not done:", "Next:"):
     place = lines.index(part)
 PYTHON
 same 'the local config loads rules.md, turns the formatters on and allows files outside the folder, and the rules hold the hand-off note' 0 "$?"
+if [[ -f $repo/check-rule.md ]]; then
+    pass
+    if [[ $(wc -c < "$repo/check-rule.md") -lt 1500 ]]; then pass; else fail 'check-rule.md is too long'; fi
+    # shellcheck disable=SC2016
+    has 'check-rule.md: the command' '"$GREEN_CODE_HOME/green-code" check --max-seconds 60' "$(cat "$repo/check-rule.md")"
+    has 'check-rule.md: the result line' 'PROJECT CHECK' "$(cat "$repo/check-rule.md")"
+else
+    fail 'check-rule.md is missing'
+fi
 
 echo 'The installer'
 # A copy of the repo as it is on disk now, so the installer has something to clone.
