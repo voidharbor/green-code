@@ -240,6 +240,8 @@ copy_look_files() {
     local name
     for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs chrome-toggle.mjs green-look.tsx look-state.mjs buddy.json phosphor.json \
         green-attached.tsx attached-state.mjs agents.json; do
+        # An update caught half way must not stop a start. The screen copes without a look file.
+        [[ -r $app_dir/$name ]] || continue
         if [[ ${1:-} == all || ! -e $settings/$name || $app_dir/$name -nt $settings/$name ]]; then
             save "$name" < "$app_dir/$name"
         fi
@@ -503,6 +505,16 @@ leave_note() {
     } 2> /dev/null || true
 }
 
+# The look sets the tab title itself. Without the switch the engine's own name shows first.
+# A person who switched titles off keeps that: the look is told to leave the title alone.
+own_title() {
+    case ${OPENCODE_DISABLE_TERMINAL_TITLE:-} in
+        '' | 0 | false) ;;
+        *) export GREEN_CODE_NO_TITLE=1 ;;
+    esac
+    export OPENCODE_DISABLE_TERMINAL_TITLE=1
+}
+
 launch() {
     local auto=--auto choice=
     # exec skips the EXIT trap.
@@ -553,7 +565,10 @@ launch() {
         exec opencode run ${auto:+"$auto"} ${words[@]+"${words[@]}"}
     fi
     if [[ $# -gt 0 && $1 != -* && ! -d $1 ]]; then
-        [[ $1 != attach ]] || leave_note attach "$@"
+        if [[ $1 == attach ]]; then
+            own_title
+            leave_note attach "$@"
+        fi
         exec opencode "$@"
     fi
     # For the greeting on the start screen, so only the full screen view gets it.
@@ -561,8 +576,7 @@ launch() {
         read -r GREEN_CODE_USER < "$settings/user" || true
         export GREEN_CODE_USER
     fi
-    # The look sets the tab title itself. Without this the engine's own name shows first.
-    export OPENCODE_DISABLE_TERMINAL_TITLE=1
+    own_title
     export GREEN_CODE_ATTACHED="$settings/attached"
     leave_note screen "$@"
     exec opencode ${auto:+"$auto"} "$@"

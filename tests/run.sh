@@ -34,7 +34,7 @@ ln -s "$repo/green-code" "$launcher"
 cat > "$box/bin/opencode" <<'EOF'
 #!/usr/bin/env bash
 echo "user: ${GREEN_CODE_USER-none}" > "${OPENCODE_RECORD:?}-user"
-echo "own title off: ${OPENCODE_DISABLE_TERMINAL_TITLE-no}" > "${OPENCODE_RECORD:?}-title"
+echo "own title off: ${OPENCODE_DISABLE_TERMINAL_TITLE-no}, kept off for the person: ${GREEN_CODE_NO_TITLE-no}" > "${OPENCODE_RECORD:?}-title"
 echo "attached: ${GREEN_CODE_ATTACHED-none}" > "${OPENCODE_RECORD:?}-attached"
 {
     echo "args:$(printf ' [%s]' "$@")"
@@ -507,7 +507,7 @@ config: $2
 tui: $3
 kit: none" "$(recorded | grep -E '^(args|config|tui|kit):')"
     same "$1: no name is passed on" 'user: none' "$(seen_user)"
-    same "$1: the tab title is left alone" 'own title off: no' "$(seen_title)"
+    same "$1: the tab title is left alone" 'own title off: no, kept off for the person: no' "$(seen_title)"
     same "$1: status" 7 "$rc"
     printf '{"type":"text"}\nno line end' > "$box/expected"
     if cmp -s "$box/expected" "$box/look-out"; then pass; else fail "$1: output, byte for byte" "$(cat "$box/look-out")"; fi
@@ -530,12 +530,28 @@ same 'name file mode' '-rw-------' "$(mode "$look_settings/user")"
 printf 'alex\nsecond line\n' > "$look_settings/user"
 look ''
 same 'full screen: the name is passed on' 'user: alex' "$(seen_user)"
-same 'full screen: the look sets the tab title' 'own title off: 1' "$(seen_title)"
+same 'full screen: the look sets the tab title' 'own title off: 1, kept off for the person: no' "$(seen_title)"
 look '' "$box/project"
 same 'full screen in a folder: the name is passed on' 'user: alex' "$(seen_user)"
 look '' session list
 same 'another command: no name' 'user: none' "$(seen_user)"
-same 'another command: the tab title is left alone' 'own title off: no' "$(seen_title)"
+same 'another command: the tab title is left alone' 'own title off: no, kept off for the person: no' "$(seen_title)"
+look '' attach http://127.0.0.1:4096
+same 'attach: the look sets the tab title' 'own title off: 1, kept off for the person: no' "$(seen_title)"
+(cd "$box/project" && in_box env HOME="$box/look" PATH="$box/talking:$box/bin:$PATH" GREEN_CODE_LOCAL_URL="$server" \
+    OPENCODE_DISABLE_TERMINAL_TITLE=1 "$shell" "$launcher" < /dev/null > /dev/null 2>&1)
+same "a person's own switch for the tab title is kept" 'own title off: 1, kept off for the person: 1' "$(seen_title)"
+# An update caught half way: one look file is not there yet, and was never copied.
+mkdir "$box/half"
+for name in "$repo"/*; do
+    [[ ! -f $name || ${name##*/} == buddy.json ]] || cp -p "$name" "$box/half/"
+done
+rm -f "$look_settings/buddy.json"
+(cd "$box/project" && in_box env HOME="$box/look" PATH="$box/talking:$box/bin:$PATH" GREEN_CODE_LOCAL_URL="$server" \
+    "$shell" "$box/half/green-code" run hello < /dev/null > "$box/look-out" 2> "$box/look-err")
+same 'a look file missing from the folder: the run still starts' 7 "$?"
+printf 'a note' > "$box/expected"
+if cmp -s "$box/expected" "$box/look-err"; then pass; else fail 'a look file missing from the folder: errors, byte for byte' "$(cat "$box/look-err")"; fi
 agent_run 'run, signed in' "$look_settings/opencode.json" "$look_settings/tui.json"
 look '' logout
 if [[ -e $look_settings/user ]]; then fail 'signing out removes the name'; else pass; fi

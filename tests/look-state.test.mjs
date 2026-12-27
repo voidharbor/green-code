@@ -213,6 +213,7 @@ test("faceState is error when the last answer or its last tool failed", () => {
   assert.equal(face({ parts: { msg_2: [tool("bash", "error"), text] } }), "error")
   const stopped = { ...assistant, error: { name: "MessageAbortedError", data: { message: "stopped" } } }
   assert.equal(face({ status: { type: "idle" }, messages: [user, stopped] }), "idle")
+  assert.equal(face({ messages: [user, stopped], parts: { msg_2: [tool("bash", "error")] } }, now - 100), "idle")
   assert.equal(face({ parts: { msg_2: [tool("bash", "error"), tool("bash", "completed")] } }), "idle")
 })
 

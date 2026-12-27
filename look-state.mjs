@@ -76,9 +76,10 @@ export function faceState(state, sessionID, finishedAt, now) {
       )
       return writing ? "writing" : "thinking"
     }
-    // Stopping an answer with Esc is recorded as an error, but it is the person's own choice.
-    const failed = message?.error && message.error.name !== "MessageAbortedError"
-    if (failed || tools.at(-1)?.state.status === "error") return "error"
+    // Stopping an answer with Esc is recorded as an error, on the answer and on the tool it
+    // cut off, but it is the person's own choice: no error face, and no "done" either.
+    if (message?.error?.name === "MessageAbortedError") return "idle"
+    if (message?.error || tools.at(-1)?.state.status === "error") return "error"
     if (typeof finishedAt === "number" && now - finishedAt < 6000) return "done"
     return "idle"
   } catch {
