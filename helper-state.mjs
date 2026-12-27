@@ -40,6 +40,12 @@ export function failsAfter(fails, exit) {
   return exit === 0 ? 0 : fails + 1
 }
 
+// green-code's own project check ends with a status above 0 when it is cut off or cannot run, and its
+// rule tells the model what to do then. That is no reason to ask.
+export function isProjectCheck(command) {
+  return /(^|[\s"'/])green-code["']?\s+check(\s|$)/.test(command)
+}
+
 // The reminder comes with the 2nd failure of a command, and then with every 3rd after that.
 export function reminderDue(fails) {
   return fails >= 2 && (fails - 2) % 3 === 0

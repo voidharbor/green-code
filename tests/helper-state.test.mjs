@@ -8,6 +8,7 @@ import {
   helperProgram,
   HELPERS,
   INSTRUCTION,
+  isProjectCheck,
   logLine,
   permissionNames,
   permitted,
@@ -295,4 +296,20 @@ test("the reminder names the tool and no helper", () => {
   assert.equal(REMINDER.length <= 250, true, String(REMINDER.length))
   assert.equal(/claude|codex|openai|anthropic/i.test(REMINDER), false)
   assert.equal(/[\u2013\u2014]| -- /.test(REMINDER), false)
+})
+
+test("green-code's own project check is told apart from other commands", () => {
+  for (const command of [
+    `"$GREEN_CODE_HOME/green-code" check --max-seconds 60 'the change'`,
+    "green-code check",
+    "/opt/tools/green-code check --json x",
+    "cd app && green-code check 'x'",
+  ]) assert.equal(isProjectCheck(command), true, command)
+  for (const command of [
+    "python3 -m unittest -v",
+    "green-code run 'check this'",
+    "./green-code-check",
+    "echo green-code checks",
+    "git checkout green-code",
+  ]) assert.equal(isProjectCheck(command), false, command)
 })

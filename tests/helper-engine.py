@@ -427,9 +427,15 @@ def one_call(box):
 
 
 def watches(helper):
-    """The watchdogs of one helper."""
-    lines = subprocess.run(["ps", "-A", "-o", "pid=,args="], capture_output=True, text=True).stdout.splitlines()
-    return [int(line.split()[0]) for line in lines if "helper-watch" in line and f" {helper} " in line]
+    """The watchdogs of one helper. While a watch asks ps about the engine, bash runs a copy of it for a
+    moment. That copy has a watch as its parent and is not counted."""
+    lines = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,args="], capture_output=True, text=True).stdout.splitlines()
+    found = {}
+    for line in lines:
+        parts = line.split(None, 2)
+        if len(parts) == 3 and "helper-watch" in parts[2] and f" {helper} " in f"{parts[2]} ":
+            found[int(parts[0])] = int(parts[1])
+    return [pid for pid, parent in found.items() if parent not in found]
 
 
 def repeats(box):
@@ -486,6 +492,11 @@ def reminder(box):
     box.model.plans = {"PLAN-PASSED": [[fail(turns)], [fail(turns)], [fail(turns)]]}
     main = box.run("PLAN-PASSED")
     check("a run of the same command that passes does", told(main) == [False, False, False], results(main[-1]))
+    # The project check has its own rule for what to do when it ends with a status above 0.
+    own = f"'{box.script('bin/green-code', 'exit 3')}' check --max-seconds 60 'the change'"
+    box.model.plans = {"PLAN-OWN": [[fail(own)], [fail(own)], [fail(own)]]}
+    main = box.run("PLAN-OWN")
+    check("green-code's own check is not counted", told(main) == [False, False, False], results(main[-1]))
     box.model.plans = {"PLAN-ASKED": [[fail()], [ask("Why does it fail?")], [fail()]]}
     main = box.run("PLAN-ASKED")
     check("so does a question", told(main) == [False, False, False] and len(box.calls()) == 1, results(main[-1]))

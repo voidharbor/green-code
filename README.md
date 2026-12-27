@@ -241,7 +241,7 @@ It is not the ultracode of Claude Code, where many agents work on one task at th
 
 **What Claude can do.** Answer, and nothing else. It runs in an empty folder with its tools switched off, so it cannot read your files, change them or run commands. After 3 minutes a question is given up.
 
-**How often it asks.** There is no limit, not for a task and not for a day. The model decides when to ask. It is told to do small edits alone, to have its plan checked once before a bigger change, and to ask when a check fails twice. When two commands in a row have failed, a line under the output of the second reminds it, and again after every three more. Only the same question with the same files, asked again in the same task, is answered from memory without a new call.
+**How often it asks.** There is no limit, not for a task and not for a day. The model decides when to ask. It is told to do small edits alone, to have its plan checked once before a bigger change, and to ask when a check fails twice. When the same command fails a second time, a line under its output reminds it, and again with every third failure after that. `green-code check` is not counted. Only the same question with the same files, asked again in the same task, is answered from memory without a new call.
 
 **With auto-approve off.** The full screen asks you before a question goes out. The question and the names of its files stand in the chat above the box. If you choose "Allow always", it does not ask again until you close green-code. `green-code run` has no screen to ask on, so with auto-approve off it works without help and says so.
 

@@ -13,6 +13,7 @@ import {
   HELPERS,
   failsAfter,
   INSTRUCTION,
+  isProjectCheck,
   logLine,
   MAX_CHARACTERS,
   MAX_FILES,
@@ -410,7 +411,7 @@ export default {
         const task = tasks.get(sessionID)
         const exit = result?.metadata?.exit
         const command = typeof args?.command === "string" ? args.command.trim() : ""
-        if (tool !== "bash" || !task?.on || !command) return
+        if (tool !== "bash" || !task?.on || !command || isProjectCheck(command)) return
         const fails = failsAfter(task.fails.get(command) ?? 0, exit)
         if (fails) task.fails.set(command, fails)
         else task.fails.delete(command)
