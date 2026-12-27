@@ -291,8 +291,8 @@ def show(report, out, dry_run, skip_file):
     if report["servers"]:
         print("  " + "  ".join(report["servers"]))
     if report["left_out"]:
-        print(f"\nLeft out: {len(report['left_out'])}")
-        for kind, name, why in sorted(report["left_out"]):
+        print(f"\nLeft out: {len(set(report['left_out']))}")
+        for kind, name, why in sorted(set(report["left_out"])):
             print(f"  {kind} {name}: {why}")
     print("\nNot brought over, because only Claude can run them:")
     print("  connectors of the Claude account, such as Gmail and Google Drive")

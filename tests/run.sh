@@ -445,6 +445,16 @@ echo 'Refresh'
 printf 'default new-1\nnew-1 1\n' > "$control/models"
 launch ''
 lacks 'a config from today is kept' 'new-1' "$(saved_config)"
+# Older than the launcher, as after an update of green-code.
+python3 -c 'import os, sys
+old = os.path.getmtime(sys.argv[1]) - 60
+os.utime(sys.argv[2], (old, old))' "$repo/green-code" "$settings/opencode.json"
+launch ''
+same 'a config older than the launcher is written again' "$(config new-1 new-1 1)" "$(saved_config)"
+printf 'default new-1b\nnew-1b 1\n' > "$control/models"
+launch ''
+lacks 'and then kept again' 'new-1b' "$(saved_config)"
+printf 'default new-1\nnew-1 1\n' > "$control/models"
 launch '' models
 same 'models: config is refreshed first' "$(config new-1 new-1 1)" "$(saved_config)"
 same 'models: passed on' "args: [models]

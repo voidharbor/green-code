@@ -404,7 +404,8 @@ start_signed_in() {
     local config=$settings/opencode.json
     load_sign_in
     server_allowed || not_valid
-    if [[ ${1:-} == models || ! -s $config ]]; then
+    # A newer launcher may write more into the config than the saved one holds.
+    if [[ ${1:-} == models || ! -s $config || $app_dir/green-code -nt $config ]]; then
         refresh_config 15
     elif [[ -n $(find "$config" -mmin +1440) ]]; then
         refresh_config 5
