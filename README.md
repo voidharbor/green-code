@@ -168,7 +168,7 @@ Next:
 
 Edit `rules.md` to change the rules. A project's own `AGENTS.md` is loaded too, and the rules tell the model to follow it where the two differ.
 
-The configs also switch on OpenCode's formatters. After the model writes or edits a file, OpenCode runs the formatter for that kind of file if it is installed and the project uses it. `gofmt`, `rustfmt` and `shfmt` need only the command. `ruff` needs a Ruff config in the project. `prettier` needs to be a dependency in `package.json`. A kind of file with no formatter on the computer stays as the model wrote it.
+The configs also switch on OpenCode's formatters. After the model writes or edits a file, OpenCode runs the formatter for that kind of file if it is installed and the project uses it. `gofmt`, `rustfmt` and `shfmt` need only the command. Python is formatted in any folder when `uv` is installed, and by `ruff` when the project has a Ruff config. `prettier` needs to be a dependency in `package.json`. A kind of file with no formatter on the computer stays as the model wrote it. The formatter works on the whole file, so the first edit to a file that was never formatted changes more lines than the task did.
 
 These are instructions to a model, not a guarantee. Read the diff.
 
