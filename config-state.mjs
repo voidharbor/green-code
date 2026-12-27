@@ -85,19 +85,24 @@ const effortNotes = {
   auto: "The model decides how long to think",
   fast: "No thinking first, the answer starts at once",
   default: "The model's own setting",
+  ultracode: "Asks a stronger model for advice. Questions leave this computer and use your plan.",
 }
+
+export const helperEffort = "ultracode"
 
 // What a model offers as effort, for /effort and for the Effort row. With nothing picked the
 // model decides, which is what "auto" asks for, so only a model without "auto" needs a word for it.
-export function effortChoices(variants, picked) {
+// `list` is what the program's own key goes through. That holds ultracode without a helper too.
+export function effortChoices(variants, picked, helpersReady = true) {
   const list = Object.keys(variants ?? {})
-  if (list.length === 0) return
+  const offered = helpersReady ? list : list.filter((value) => value !== helperEffort)
+  if (offered.length === 0) return
   const nothing = list.includes("auto") ? "auto" : "default"
-  const values = list.includes("auto") ? list : [nothing, ...list]
+  const values = list.includes("auto") ? offered : [nothing, ...offered]
   return {
     list,
     values,
-    current: list.includes(picked) ? picked : nothing,
+    current: offered.includes(picked) ? picked : nothing,
     notes: values.map((value) => effortNotes[value] ?? ""),
   }
 }
@@ -107,6 +112,83 @@ export function stepsTo(list, current, wanted) {
   const size = list.length + 1
   const place = (value) => (list.includes(value) ? list.indexOf(value) : size - 1)
   return (place(wanted) - place(current) + size) % size
+}
+
+const pickCountsMs = 1000
+
+// How long the message that ultracode is on can be read.
+export const onMessageMs = 8000
+
+// Keeps ultracode from being on by accident. The program remembers the last effort of a model
+// and also takes over the one of a chat that is opened, and it does not say who set it. So
+// ultracode stays only where the person was seen picking it, in that one chat.
+//
+// `look` gets what the screen shows after each frame and answers "back" when the effort has to
+// leave ultracode, "tell" when the person has to hear that it is on, or "off" when it no longer is
+// and that message may still be there. `chat` is "" on the start screen, `list` says that a list or
+// menu is open, and `loaded` that the messages of the chat are there, because the program takes
+// over the effort of the last one only then.
+export function createEffortWatch(helpersReady) {
+  const born = new Set()
+  let last = {}
+  let onIn
+  let untold = false
+  let opening = true
+  let isNew = false
+  let pickedAt = -Infinity
+  let toldAt = -Infinity
+  return {
+    // A chat was made here, by a first message or as a copy.
+    created: (chat) => { born.add(chat) },
+    // The person pressed the key for the effort, or picked ultracode in a list of green-code.
+    picked: (time) => { pickedAt = time },
+    look({ chat, model, effort, list, loaded, time }) {
+      if (last.chat !== undefined && chat !== last.chat) {
+        opening = true
+        isNew = false
+        pickedAt = -Infinity
+      }
+      if (opening && born.delete(chat)) isNew = true
+      // A key or a closed list from just before is no pick of what another model remembers, or of
+      // what an old chat brings along with its messages.
+      if (last.model !== undefined && model !== last.model) pickedAt = -Infinity
+      if (opening && loaded && !isNew && chat !== "") {
+        pickedAt = -Infinity
+        onIn = undefined
+      }
+      // The program's own lists do not say what was picked. A closed one counts, unless a
+      // remembered effort may have come with another model or with a chat still being opened.
+      if (last.list && !list && !opening && model === last.model) pickedAt = time
+      last = { chat, model, list }
+      if (loaded) opening = false
+
+      if (effort !== helperEffort) {
+        onIn = undefined
+        if (time - toldAt >= onMessageMs) return
+        toldAt = -Infinity
+        return "off"
+      }
+      if (helpersReady) {
+        if (onIn !== chat && time - pickedAt < pickCountsMs) {
+          onIn = chat
+          untold = true
+        }
+        // A new chat goes on with what the box showed before it.
+        if (onIn !== undefined && (isNew || chat === "")) onIn = chat
+        if (onIn === chat) {
+          // A menu covers the program's messages, so this one waits until it is closed.
+          if (!untold || list) return
+          untold = false
+          toldAt = time
+          return "tell"
+        }
+        if (onIn !== undefined && !loaded) return
+      }
+      onIn = undefined
+      pickedAt = -Infinity
+      return "back"
+    },
+  }
 }
 
 export function lastUsage(messages) {

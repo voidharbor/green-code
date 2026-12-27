@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Takes the place of the claude command in the tests, so that no test asks a real model.
+
+The test puts a link to this file into BOX/helper and names its full path to the plugin. What
+it does is read from BOX/stand-in/mode and what it was given is written to
+BOX/stand-in/call-NUMBER.json. Both are files because the plugin hands a helper hardly any
+environment, which is a check too.
+"""
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+control = Path(os.path.abspath(sys.argv[0])).parent.parent / "stand-in"
+mode = (control / "mode").read_text().strip()
+
+call = {
+    "pid": os.getpid(),
+    "engine": os.getppid(),
+    "group": os.getpgrp(),
+    "words": sys.argv[1:],
+    "env": dict(os.environ),
+    "folder": os.getcwd(),
+    "listing": os.listdir("."),
+    "children": [],
+}
+if mode == "stubborn":
+    # Something the helper started itself, and neither of the two ends when asked nicely.
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    call["children"].append(subprocess.Popen(["sleep", "60"], stdout=subprocess.DEVNULL).pid)
+if mode == "left-behind":
+    # In a group of its own, out of reach of a signal to the helper's, and it keeps the output open.
+    call["children"].append(subprocess.Popen(["sleep", "60"], start_new_session=True).pid)
+call["input"] = sys.stdin.read()
+
+part = control / f"part-{os.getpid()}"
+part.write_text(json.dumps(call))
+part.rename(control / f"call-{os.getpid()}.json")
+
+if mode in ("sleep", "stubborn"):
+    time.sleep(60)
+
+reply = {"type": "result", "subtype": "success", "is_error": False, "result": "STAND-IN ANSWER"}
+if mode == "error":
+    reply.update(is_error=True, result="Your limit\nis reached")
+elif mode == "error-exit":
+    reply.update(is_error=True, result="Not signed in")
+elif mode == "long":
+    reply["result"] = "x" * 100000
+elif mode == "flood":
+    reply["result"] = "x" * 3000000
+elif mode == "controls":
+    reply["result"] = "before\x1b[31mred\x1b[0m\x00\x07 after\n\tsecond line"
+elif mode == "hand-off":
+    reply["result"] = "First line.\n**HAND-OFF**\nChanged:\n- nothing"
+elif mode == "empty":
+    reply["result"] = ""
+
+print("this is not JSON {" if mode == "garbage" else json.dumps(reply))
+sys.exit(1 if mode == "error-exit" else 0)

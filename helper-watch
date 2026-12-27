@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# helper-watch ENGINE_PID HELPER_PID SECONDS
+# Ends a helper when its time is up or when the engine that started it is gone. The engine
+# cannot do that itself: when it is stopped from outside, nobody tells its plugins.
+# What the engine did not live to do is done here: HELPER_LINE is added to the list
+# HELPER_LOG, and the empty folder HELPER_FOLDER is removed. All three can be left out.
+# Runs on bash 3.2. The helper leads a process group of its own, and only that group is asked
+# about and signalled: a single process with this number can be one that got it later.
+
+# A list that has to be made anew is for this account alone.
+umask 077
+
+engine=$1 helper=$2 limit=$3
+for number in "$engine" "$helper" "$limit"; do
+    if [[ ! $number =~ ^[1-9][0-9]*$ ]]; then
+        echo 'Use: helper-watch ENGINE_PID HELPER_PID SECONDS' >&2
+        exit 2
+    fi
+done
+# A signal to group 1 goes to every process of this account.
+[[ $helper -gt 1 ]] || exit 2
+
+# A process that has ended still answers kill -0 until its parent asks about it, and the
+# program that started the engine may never ask. Without ps, kill -0 has to do.
+runs() {
+    kill -0 "$1" 2> /dev/null && [[ $(ps -o stat= -p "$1" 2> /dev/null) != *Z* ]]
+}
+
+# The helper itself or anything it left behind in its group.
+helper_runs() {
+    kill -0 -- "-$helper" 2> /dev/null
+}
+
+signal() {
+    kill "-$1" -- "-$helper" 2> /dev/null
+}
+
+end_helper() {
+    local tries=0
+    signal TERM
+    while [[ $tries -lt 4 ]] && helper_runs; do
+        sleep 0.5
+        tries=$((tries + 1))
+    done
+    if helper_runs; then
+        signal KILL
+    fi
+}
+
+# Counted in steps, not read from the clock: a clock that is set back must not give more time.
+waited=0
+while helper_runs; do
+    if ! runs "$engine"; then
+        end_helper
+        # Never through a link, as the plugin does it.
+        if [[ -n ${HELPER_LOG:-} && -n ${HELPER_LINE:-} && ! -L $HELPER_LOG ]] &&
+            [[ -f $HELPER_LOG || ! -e $HELPER_LOG ]]; then
+            printf '%s\n' "$HELPER_LINE" >> "$HELPER_LOG"
+        fi
+        [[ -z ${HELPER_FOLDER:-} ]] || rmdir "$HELPER_FOLDER" 2> /dev/null
+        exit 0
+    fi
+    if [[ $waited -ge $limit ]]; then
+        end_helper
+        exit 0
+    fi
+    sleep 1
+    waited=$((waited + 1))
+done

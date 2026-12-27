@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
   clean,
+  createEffortWatch,
   effortChoices,
   fit,
   hintRow,
@@ -177,6 +178,37 @@ test("effortChoices has nothing for a model with one effort", () => {
   assert.equal(effortChoices(undefined, "fast"), undefined)
 })
 
+const withHelpers = { auto: {}, fast: { reasoningEffort: "none" }, ultracode: {} }
+
+test("effortChoices offers ultracode with its own note while a helper is ready", () => {
+  for (const choices of [effortChoices(withHelpers, undefined, true), effortChoices(withHelpers, undefined)]) {
+    assert.deepEqual(choices.values, ["auto", "fast", "ultracode"])
+    assert.equal(choices.current, "auto")
+    assert.equal(
+      choices.notes[2],
+      "Asks a stronger model for advice. Questions leave this computer and use your plan.",
+    )
+  }
+  assert.equal(effortChoices(withHelpers, "ultracode", true).current, "ultracode")
+})
+
+test("effortChoices leaves ultracode out without a helper", () => {
+  const choices = effortChoices(withHelpers, "ultracode", false)
+  assert.deepEqual(choices.values, ["auto", "fast"])
+  assert.equal(choices.notes.length, 2)
+  assert.equal(choices.current, "auto")
+  // The program's key still goes through it, so the steps are counted with it.
+  assert.deepEqual(choices.list, ["auto", "fast", "ultracode"])
+  assert.equal(effortChoices(withHelpers, "fast", false).current, "fast")
+})
+
+test("effortChoices without a helper for a model that has no auto", () => {
+  const choices = effortChoices({ low: {}, ultracode: {} }, "ultracode", false)
+  assert.deepEqual(choices.values, ["default", "low"])
+  assert.equal(choices.current, "default")
+  assert.equal(effortChoices({ ultracode: {} }, "ultracode", false), undefined)
+})
+
 test("stepsTo counts the presses of a key that goes through a list and then to nothing", () => {
   const list = ["auto", "fast"]
   assert.equal(stepsTo(list, undefined, "auto"), 1)
@@ -186,6 +218,215 @@ test("stepsTo counts the presses of a key that goes through a list and then to n
   assert.equal(stepsTo(list, "fast", undefined), 1)
   assert.equal(stepsTo(list, "fast", "fast"), 0)
   assert.equal(stepsTo([], undefined, undefined), 0)
+  assert.equal(stepsTo(["auto", "fast", "ultracode"], "ultracode", "auto"), 2)
+  assert.equal(stepsTo(["low", "ultracode"], "ultracode", "auto"), 1)
+})
+
+// Every look is what the prompt box shows after a frame. Only what differs from a quiet start
+// screen is written down in each test.
+function watching(ready = true) {
+  const watch = createEffortWatch(ready)
+  let now = { chat: "", model: "a", effort: undefined, list: false, loaded: true, time: 0 }
+  return {
+    created: watch.created,
+    picked: () => watch.picked(now.time),
+    see: (change) => {
+      now = { ...now, time: now.time + 100, ...change }
+      return watch.look(now)
+    },
+  }
+}
+
+test("a remembered ultracode goes back when the screen starts", () => {
+  const { see } = watching()
+  assert.equal(see({ effort: "ultracode" }), "back")
+  assert.equal(see({ effort: "auto" }), undefined)
+  // The program may read its own file only after the first frame.
+  const late = watching()
+  assert.equal(late.see({}), undefined)
+  assert.equal(late.see({ effort: "ultracode" }), "back")
+})
+
+test("ultracode goes back until the box shows another effort", () => {
+  const { see } = watching()
+  assert.equal(see({ effort: "ultracode" }), "back")
+  assert.equal(see({}), "back")
+})
+
+test("ultracode picked with the key is told once and stays", () => {
+  const { see, picked } = watching()
+  see({ effort: "fast" })
+  picked()
+  assert.equal(see({ effort: "ultracode" }), "tell")
+  assert.equal(see({}), undefined)
+  assert.equal(see({ time: 60_000 }), undefined)
+  picked()
+  assert.equal(see({ effort: undefined }), undefined)
+  // Switched on again later is told again.
+  picked()
+  assert.equal(see({ effort: "ultracode" }), "tell")
+})
+
+test("a frame between the key and the new effort does not lose the pick", () => {
+  const { see, picked } = watching()
+  see({ effort: "fast" })
+  picked()
+  assert.equal(see({}), undefined)
+  assert.equal(see({ effort: "ultracode" }), "tell")
+})
+
+test("ultracode never stays without a helper, whatever set it", () => {
+  const { see, picked } = watching(false)
+  see({ effort: "fast" })
+  picked()
+  assert.equal(see({ effort: "ultracode" }), "back")
+  see({ effort: "auto" })
+  see({ list: true })
+  assert.equal(see({ list: false, effort: "ultracode" }), "back")
+})
+
+test("ultracode picked in a list of the program stays", () => {
+  const { see } = watching()
+  see({ effort: "fast" })
+  see({ list: true })
+  assert.equal(see({ list: false, effort: "ultracode" }), "tell")
+})
+
+test("ultracode picked in the menu is told when the menu closes, and only if it is still on", () => {
+  const { see, picked } = watching()
+  see({ effort: "fast" })
+  see({ list: true })
+  picked()
+  assert.equal(see({ effort: "ultracode" }), undefined)
+  assert.equal(see({ time: 60_000 }), undefined)
+  assert.equal(see({ list: false }), "tell")
+  assert.equal(see({}), undefined)
+  see({ list: true })
+  picked()
+  assert.equal(see({ effort: "auto" }), "off")
+  assert.equal(see({ list: false }), undefined)
+})
+
+test("while the message that ultracode is on can still be read, leaving ultracode is told", () => {
+  const { see, picked } = watching()
+  see({ effort: "fast" })
+  picked()
+  assert.equal(see({ effort: "ultracode" }), "tell")
+  picked()
+  assert.equal(see({ effort: undefined }), "off")
+  assert.equal(see({}), undefined)
+  // The step back of an opened chat counts as well, once the box shows it.
+  see({ effort: "fast" })
+  picked()
+  assert.equal(see({ effort: "ultracode" }), "tell")
+  see({ chat: "old", loaded: false })
+  assert.equal(see({ loaded: true }), "back")
+  assert.equal(see({ effort: "auto" }), "off")
+  // Later the message is gone by itself.
+  picked()
+  assert.equal(see({ effort: "ultracode" }), "tell")
+  assert.equal(see({ time: 60_000, effort: "auto" }), undefined)
+})
+
+test("ultracode that comes with another model goes back", () => {
+  const { see } = watching()
+  see({ effort: "fast" })
+  see({ list: true })
+  assert.equal(see({ list: false, model: "b", effort: "ultracode" }), "back")
+  // The box still shows it until the next frame. The closed list must not count for that look.
+  assert.equal(see({}), "back")
+})
+
+test("ultracode that comes with another model goes back right after a key or a closed list too", () => {
+  const key = watching()
+  key.see({})
+  key.picked()
+  key.see({ effort: "auto" })
+  assert.equal(key.see({ model: "b", effort: "ultracode" }), "back")
+  const closed = watching()
+  closed.see({ list: true })
+  closed.see({ list: false })
+  assert.equal(closed.see({ model: "b", effort: "ultracode" }), "back")
+})
+
+test("ultracode that comes with an opened chat goes back", () => {
+  const { see } = watching()
+  see({ list: true })
+  assert.equal(see({ list: false, chat: "old", loaded: false }), undefined)
+  assert.equal(see({ loaded: true, effort: "ultracode" }), "back")
+})
+
+test("a list closed while a chat is still loading is not a pick", () => {
+  const { see } = watching()
+  see({ chat: "old", loaded: false })
+  see({ list: true })
+  see({ list: false })
+  assert.equal(see({ loaded: true, effort: "ultracode" }), "back")
+})
+
+test("a key pressed while a chat is still loading does not keep the ultracode of that chat", () => {
+  const { see, picked } = watching()
+  see({ chat: "old", loaded: false, effort: "auto" })
+  picked()
+  assert.equal(see({ effort: "fast" }), undefined)
+  assert.equal(see({ loaded: true, effort: "ultracode" }), "back")
+  // The same when the key itself got to ultracode before the messages were there.
+  const early = watching()
+  early.see({ chat: "old", loaded: false, effort: "fast" })
+  early.picked()
+  assert.equal(early.see({ effort: "ultracode" }), "tell")
+  assert.equal(early.see({ loaded: true }), "back")
+})
+
+test("an old chat with ultracode goes back even when it was on before", () => {
+  const { see, picked } = watching()
+  picked()
+  assert.equal(see({ effort: "ultracode" }), "tell")
+  // Until the old chat is loaded the box shows what was picked before.
+  assert.equal(see({ chat: "old", loaded: false }), undefined)
+  assert.equal(see({ loaded: true }), "back")
+})
+
+test("ultracode stays when the first message makes the chat", () => {
+  const { see, picked, created } = watching()
+  picked()
+  assert.equal(see({ effort: "ultracode" }), "tell")
+  created("new")
+  assert.equal(see({ chat: "new", loaded: false }), undefined)
+  assert.equal(see({ loaded: true }), undefined)
+  assert.equal(see({}), undefined)
+  // The next chat starts with what the box shows.
+  assert.equal(see({ chat: "", loaded: true }), undefined)
+  // By now the first one is an old chat like any other.
+  assert.equal(see({ chat: "new", loaded: true }), "back")
+})
+
+test("ultracode also stays when the news of the new chat comes late", () => {
+  const { see, picked, created } = watching()
+  picked()
+  see({ effort: "ultracode" })
+  assert.equal(see({ chat: "new", loaded: false }), undefined)
+  created("new")
+  assert.equal(see({ loaded: true }), undefined)
+  assert.equal(see({}), undefined)
+})
+
+test("ultracode stays while the box of the same chat is gone for a question", () => {
+  const { see, picked } = watching()
+  see({ chat: "one", effort: "auto" })
+  picked()
+  assert.equal(see({ effort: "ultracode" }), "tell")
+  assert.equal(see({ time: 90_000 }), undefined)
+})
+
+test("ultracode goes back when the program puts the effort of the last message back", () => {
+  const { see, picked } = watching()
+  see({ chat: "one", effort: "auto" })
+  picked()
+  see({ effort: "ultracode" })
+  picked()
+  see({ effort: undefined })
+  assert.equal(see({ time: 90_000, effort: "ultracode" }), "back")
 })
 
 test("lastUsage reads the newest answer that has a size", () => {

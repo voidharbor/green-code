@@ -6,8 +6,8 @@ import type { TuiPluginApi, TuiPluginModule } from "@opencode-ai/plugin/tui"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createRoot, createSignal, For, Index, onCleanup, Show, untrack } from "solid-js"
 import {
-  clean, effortChoices, fit, hintRow, lastUsage, move, nameRoom, nextValue, parseAutoApprove, parseProjectCheck, stepsTo,
-  valueColumn, visible, windowOf,
+  clean, createEffortWatch, effortChoices, fit, helperEffort, hintRow, lastUsage, move, nameRoom, nextValue, onMessageMs,
+  parseAutoApprove, parseProjectCheck, stepsTo, valueColumn, visible, windowOf,
 } from "./config-state.mjs"
 import { lookFor, looks, mascotChoices, shortPath } from "./look-state.mjs"
 
@@ -21,7 +21,11 @@ type Row = {
   note?: string
 }
 type Fact = { name: string; value: string }
-type Prompt = { agent?: string; providerID: string; modelID: string; name: string; provider: string; variant?: string }
+type Prompt = {
+  agent?: string; providerID: string; modelID: string; name: string; provider: string; variant?: string
+  // The row it was read from, to look there first the next time.
+  row?: any
+}
 type Servers = Record<string, { status: string }>
 type State = ReturnType<typeof createState>
 
@@ -31,6 +35,8 @@ const browser = "chrome"
 const local = ["ollama", "deepthought"]
 // The program draws a change with its next frame, and only then can it be read off the screen.
 const nextFrameMs = 60
+// The launcher names the helpers that can be asked on this computer.
+const helpersReady = Boolean(process.env.GREEN_CODE_HELPERS?.trim())
 
 const settingsFolder = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "green-code")
 
@@ -69,7 +75,8 @@ function readPrompt(api: TuiPluginApi, node: any = api.renderer.root): Prompt | 
       const model = Object.values(entry.models).find((model) => model.name === name)
       if (!model) continue
       const agent = plain(node.parent?.getChildren()[0])
-      return { agent, name, provider, providerID: entry.id, modelID: model.id, variant: secondDot === "·" ? variant : undefined }
+      const effort = secondDot === "·" ? variant : undefined
+      return { agent, name, provider, providerID: entry.id, modelID: model.id, variant: effort, row: node }
     }
   }
   for (const child of children.toReversed()) {
@@ -129,6 +136,7 @@ function createState(api: TuiPluginApi) {
   return {
     tab, setTab, focus, setFocus, query, setQuery, index, setIndex, autoApprove, projectCheck,
     servers, refreshServers, starting, setStarting, looks, lookAgain, problem, setProblem, tell, reset,
+    effortWatch: createEffortWatch(helpersReady),
   }
 }
 
@@ -145,11 +153,61 @@ function setEffort(api: TuiPluginApi, list: string[], from: string | undefined, 
   for (let step = stepsTo(list, from, to); step > 0; step--) api.keymap.dispatchCommand("variant.cycle")
 }
 
+function variantsOf(api: TuiPluginApi, prompt: Prompt | undefined) {
+  return api.state.provider.find((entry) => entry.id === prompt?.providerID)?.models[prompt!.modelID]?.variants
+}
+
+function pickEffort(api: TuiPluginApi, state: State, list: string[], from: string | undefined, to: string) {
+  if (to === helperEffort) state.effortWatch.picked(performance.now())
+  setEffort(api, list, from, to)
+}
+
+// Takes ultracode back when it was not the person who switched it on, and says so when it was.
+// The program does not report a changed effort, but it cannot change without a new frame.
+function guardEffort(api: TuiPluginApi, state: State) {
+  const watch = state.effortWatch
+  let row: any
+  const look = () => {
+    const chat = sessionID(api) ?? ""
+    // The chat of a helper agent has no prompt box, and searching all of it takes time.
+    if (chat && api.state.session.get(chat)?.parentID) return
+    const prompt = (row && !row.isDestroyed && readPrompt(api, row)) || readPrompt(api)
+    row = prompt?.row
+    if (!prompt) return
+    const answer = watch.look({
+      chat,
+      model: `${prompt.providerID}/${prompt.modelID}`,
+      effort: prompt.variant,
+      list: api.ui.dialog.open,
+      // The newest messages arrive in one go. After a long run none of them is the person's.
+      loaded: !chat || api.state.session.messages(chat).length > 0,
+      time: performance.now(),
+    })
+    if (answer === "back") setEffort(api, Object.keys(variantsOf(api, prompt) ?? {}), prompt.variant, "auto")
+    if (answer === "tell") {
+      api.ui.toast({
+        variant: "warning",
+        message: "ultracode is on: your questions and the files it names go to Claude and use your plan.",
+        duration: onMessageMs,
+      })
+    }
+    // A message cannot be taken down, only replaced.
+    if (answer === "off") api.ui.toast({ variant: "info", message: "ultracode is off." })
+  }
+  // Right after the frame, while the box still shows exactly what the program has.
+  const afterFrame = () => queueMicrotask(look)
+  api.renderer.on("frame", afterFrame)
+  api.lifecycle.onDispose(() => { api.renderer.off("frame", afterFrame) })
+  api.lifecycle.onDispose(api.keymap.on("dispatch", ({ command }) => {
+    if (command === "variant.cycle") watch.picked(performance.now())
+  }))
+  api.lifecycle.onDispose(api.event.on("session.created", (event) => watch.created(event.properties.info.id)))
+}
+
 // /effort: what Ctrl+T steps through, as a list to pick from.
-function openEffort(api: TuiPluginApi) {
+function openEffort(api: TuiPluginApi, state: State) {
   const picked = readPrompt(api)
-  const model = api.state.provider.find((entry) => entry.id === picked?.providerID)?.models[picked!.modelID]
-  const choices = effortChoices(model?.variants, picked?.variant)
+  const choices = effortChoices(variantsOf(api, picked), picked?.variant, helpersReady)
   if (!picked?.agent) {
     api.ui.toast({ variant: "info", message: "The effort is picked where you type. Open a chat and try /effort again." })
     return
@@ -164,12 +222,15 @@ function openEffort(api: TuiPluginApi) {
       current={choices.current}
       options={choices.values.map((value, at) => ({ title: value, value, description: choices.notes[at] }))}
       onSelect={(option) => {
-        setEffort(api, choices.list, picked.variant, option.value)
+        pickEffort(api, state, choices.list, picked.variant, option.value)
         api.ui.dialog.clear()
-        api.ui.toast({ variant: "info", message: `Effort: ${option.value}` })
+        // Ultracode has a message of its own.
+        if (option.value !== helperEffort) api.ui.toast({ variant: "info", message: `Effort: ${option.value}` })
       }}
     />
   ))
+  // What ultracode costs is at the end of its line, and the usual width cuts it off.
+  if (choices.values.includes(helperEffort)) api.ui.dialog.setSize("xlarge")
 }
 
 // Runs one of the program's own commands. Most of them open a list or close every dialog when
@@ -283,15 +344,15 @@ function createRows(api: TuiPluginApi, state: State, prompt: () => Prompt | unde
 
   const effort = (): Row[] => {
     const picked = prompt()
-    const model = api.state.provider.find((entry) => entry.id === picked?.providerID)?.models[picked!.modelID]
-    const choices = effortChoices(model?.variants, picked?.variant)
+    const choices = effortChoices(variantsOf(api, picked), picked?.variant, helpersReady)
     // Without a prompt box on the screen the picked effort is not known.
     if (!picked?.agent || !choices) return []
     return [{
       name: "Effort",
       value: choices.current,
       values: choices.values,
-      set: (value) => setEffort(api, choices.list, picked.variant, value),
+      note: choices.current === helperEffort ? choices.notes[choices.values.indexOf(helperEffort)] : undefined,
+      set: (value) => pickEffort(api, state, choices.list, picked.variant, value),
     }]
   }
 
@@ -685,6 +746,7 @@ export default {
       return createState(api)
     })
     applyNotices(api)
+    guardEffort(api, state)
     api.keymap.registerLayer({
       commands: [{
         namespace: "palette",
@@ -713,7 +775,7 @@ export default {
         desc: "How much the model thinks before it answers",
         category: "green-code",
         slashName: "effort",
-        run: () => openEffort(api),
+        run: () => openEffort(api, state),
       }],
     })
   },
