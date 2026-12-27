@@ -305,9 +305,11 @@ def write_kit(out, kit):
         (fresh / "memory-index").write_text(f"{kit['memory']}\n", encoding="utf-8")
         # The second entry stays empty until GREEN_CODE_MEMORY names a file.
         config["instructions"] = [str(final / "memory.md"), "{env:GREEN_CODE_MEMORY}"]
-        # The engine matches the path as it stands from the project folder, so the
-        # rule names only the end of it. No "allow" beside it: every other file
-        # keeps the answer it had.
+        # The rule names only the end of the path, with a star on both sides. Measured
+        # on OpenCode 1.18.34: a rule with the full path did not match, nor one that
+        # ends in /**. This form did, started from a plain folder, a git project and
+        # the home folder. No "allow" beside it: every other file keeps the answer
+        # it had, so auto-approve off still asks.
         tail = "/".join(folder.parts[-4:])
         config.setdefault("permission", {})["edit"] = {f"*/{tail}/*": "deny"}
     (fresh / "opencode.json").write_text(json.dumps(config, indent=2) + "\n")
