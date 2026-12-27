@@ -69,6 +69,22 @@
               "reasoningEffort": "none"
             }
           }
+        },
+        "nemotron-bolt": {
+          "name": "Nemotron 3.5 Bolt (local, fast)",
+          "tool_call": true,
+          "reasoning": true,
+          "temperature": true,
+          "limit": {
+            "context": 65536,
+            "output": 8192
+          },
+          "variants": {
+            "auto": {},
+            "fast": {
+              "reasoningEffort": "none"
+            }
+          }
         }
       }
     }

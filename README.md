@@ -12,10 +12,10 @@ You can also run it on a Mac or a Linux computer that has no models of its own. 
 
 You need the server address, a username and an invite code from the person who runs the server.
 
-1. Install OpenCode with its official installer:
+1. Install OpenCode with its official installer. Ask for version 1.18.34: without a version the installer now fetches a newer OpenCode that green-code is not written for.
 
    ```
-   curl -fsSL https://opencode.ai/install | bash
+   curl -fsSL https://opencode.ai/install | bash -s -- --version 1.18.34
    ```
 
 2. Get green-code and link the launcher onto your PATH:
@@ -46,6 +46,8 @@ You need the server address, a username and an invite code from the person who r
 
 5. Go to the folder you want to work in and type `green-code`.
 
+`install.sh` does steps 1 to 4 in one go. From a copy of this repo: `bash install.sh https://THE-ADDRESS`. It is safe to run again, and then it updates green-code.
+
 Type `/models` inside the screen to switch models. `green-code models` fetches the current list from the server and prints it. The server sends only the names of the models and their context sizes. The launcher checks them and writes the OpenCode config itself, so the server cannot add plugins or commands to it.
 
 `green-code whoami` shows who is signed in. `green-code logout` signs out and removes the sign-in from the computer. The next `green-code login` remembers the address. If you sign in again while you are signed in, the old sign-in is ended once the new one has worked.
@@ -66,6 +68,7 @@ It runs with `--auto` here too: the model edits files and runs commands on your 
 | `chrome-toggle.mjs`, `browser-mcp` | `/chrome`: the switch inside the screen, and the script that starts the browser tools. |
 | `claude-import.py` | `green-code import`. Needs Python 3. |
 | `local-sampling.mjs` | Sends temperature 0.7 and top_p 0.8 with every request to the Ollama models, on this machine or on the server. Ollama's OpenAI-compatible endpoint needs them on each request. |
+| `install.sh` | Sets up OpenCode 1.18.34, green-code and the `green-code` command on a Mac or Linux computer, then starts the sign-in. |
 | `tests/` | `bash tests/run.sh` checks the launcher against a fake server. It needs Python 3. |
 
 ## What you need
@@ -97,6 +100,7 @@ The models in `opencode.json` are the ones on Deep Thought, the machine this is 
 | `qwen4-2bit` | Qwen4 35B, 2 bit. Fits on the graphics card whole, about 130 tokens per second. The default. | 65536 |
 | `qwen4-3bit` | Qwen4 35B, 3 bit. Better answers, but a little too big for the card, about 55 tokens per second. | 32768 |
 | `qwen4-3bit-abliterated` | The 3 bit model with refusals removed. | 32768 |
+| `nemotron-bolt` | NVIDIA Nemotron 3.5 Bolt E4B. Small and quick, about 240 tokens per second. Good for short questions and small edits, weaker than Qwen4 on a hard job. | 65536 |
 
 Only one model is loaded at a time. Switching takes about 20 seconds. The first answer after the machine starts can take about 2 minutes. That is a one time setup step, not a hang.
 
@@ -121,6 +125,19 @@ green-code help                  list the commands
 ```
 
 If you are signed in to a server, it uses the server. If not, it uses Ollama on this machine. To go back to Ollama on this machine, run `green-code logout`.
+
+## Effort: Ctrl+T
+
+Ctrl+T switches how much the model thinks before it answers. The name shows next to the model.
+
+| Effort | What it does |
+|---|---|
+| `auto` | The model decides how long to think. This is also what happens when you pick nothing. |
+| `fast` | No thinking. The answer starts at once. Good for small edits and quick questions, worse on a hard problem. |
+
+These models have no steps in between. Asked for low or high effort, they think the same amount.
+
+`green-code run --variant fast "..."` does the same for a single request.
 
 ## The browser: /chrome
 

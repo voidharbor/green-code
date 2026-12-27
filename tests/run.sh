@@ -172,6 +172,17 @@ $local_env" "$(recorded)"
 launch '' "$box/project"
 same 'folder' "args: [--auto] [$box/project]
 $local_env" "$(recorded)"
+# Where OpenCode's own installer puts it, and not on PATH.
+mkdir -p "$box/home/.opencode/bin" "$box/plain"
+cp "$box/bin/opencode" "$box/home/.opencode/bin/opencode"
+for tool in bash curl mktemp rm cat dirname readlink find mv chmod mkdir stty uname; do
+    ln -s "$(command -v "$tool")" "$box/plain/$tool"
+done
+rm -f "$record"
+(cd "$box/project" && env -i HOME="$box/home" PATH="$box/plain" TMPDIR="$box/tmp" \
+    GREEN_CODE_LOCAL_URL="$local_url" OPENCODE_RECORD="$record" "$shell" "$launcher" > /dev/null 2>&1)
+has 'OpenCode in its own folder is found' 'args: [--auto]' "$(recorded)"
+rm -r "$box/home/.opencode"
 launch '' session list
 same 'another command' "args: [session] [list]
 $local_env" "$(recorded)"
@@ -444,6 +455,42 @@ for name, model in config["provider"]["ollama"]["models"].items():
     assert model["variants"] == {"auto": {}, "fast": {"reasoningEffort": "none"}}, name
 PYTHON
 same 'the local config holds the browser tools, switched off, and both efforts' 0 "$?"
+
+echo 'The installer'
+# A copy of the repo as it is on disk now, so the installer has something to clone.
+mkdir -p "$box/origin" "$box/fresh"
+cp -R "$repo/." "$box/origin/"
+rm -rf "$box/origin/.git"
+git -C "$box/origin" init -q
+git -C "$box/origin" add -A
+git -C "$box/origin" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false commit -q -m copy
+installer() {
+    out=$(env -i HOME="$box/fresh" PATH="$box/bin:$PATH" SHELL=/bin/zsh TERM=dumb GREEN_CODE_REPO="$box/origin" \
+        GREEN_CODE_NO_LOGIN=1 OPENCODE_RECORD="$box/installer-record" "$shell" "$repo/install.sh" "$@" 2>&1)
+    rc=$?
+}
+installer https://models.example
+same 'status' 0 "$rc"
+has 'OpenCode that is there is kept' 'already here' "$out"
+same 'the command is linked' "$box/fresh/green-code/green-code" "$(readlink "$box/fresh/.local/bin/green-code")"
+# shellcheck disable=SC2016
+has 'PATH is added for new windows' 'export PATH="$HOME/.local/bin:$PATH"' "$(cat "$box/fresh/.zshrc")"
+has 'says how to sign in' 'green-code login https://models.example' "$out"
+has 'the linked command works' 'green-code login [SERVER-URL]' \
+    "$(env -i HOME="$box/fresh" PATH="$box/fresh/.local/bin:$box/bin:$PATH" "$shell" "$box/fresh/.local/bin/green-code" help 2>&1)"
+installer
+same 'again: status' 0 "$rc"
+has 'again: updates' 'updated in' "$out"
+has 'again: no address, says so' 'No server address was given' "$out"
+same 'again: PATH is added once' 1 "$(grep -c 'for green-code' "$box/fresh/.zshrc")"
+installer http://models.example
+same 'an address without https: status' 1 "$rc"
+has 'an address without https: says so' 'must start with https://' "$out"
+mkdir "$box/fresh/elsewhere"
+out=$(env -i HOME="$box/fresh" PATH="$box/bin:$PATH" GREEN_CODE_REPO="$box/origin" GREEN_CODE_DIR="$box/fresh/elsewhere" \
+    GREEN_CODE_NO_LOGIN=1 "$shell" "$repo/install.sh" 2>&1)
+same 'a folder that is something else: status' 1 "$?"
+has 'a folder that is something else: says so' 'is not green-code' "$out"
 
 echo 'Refresh'
 printf 'default new-1\nnew-1 1\n' > "$control/models"

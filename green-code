@@ -378,6 +378,8 @@ launch() {
     # exec skips the EXIT trap.
     cleanup
     umask "$caller_umask"
+    # OpenCode's own installer puts it here and does not always add that to PATH.
+    command -v opencode > /dev/null 2>&1 || PATH=$HOME/.opencode/bin:$PATH
     # The configs name the browser tools through this, so they work from any folder.
     export GREEN_CODE_HOME="$app_dir"
     # What "green-code import" wrote: this person's own skills, commands and MCP servers.
