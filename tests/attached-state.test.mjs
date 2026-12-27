@@ -41,7 +41,7 @@ test("who picks the mark and the name", () => {
 })
 
 test("who answers agent for anything without a name", () => {
-  for (const agent of ["program", "", undefined, null, 5, {}, "No Such", "\u001b[31m"]) {
+  for (const agent of ["program", "opencode", "", undefined, null, 5, {}, "No Such", "\u001b[31m"]) {
     assert.deepEqual(who(agent), { mark: "agent", name: "agent" })
   }
 })

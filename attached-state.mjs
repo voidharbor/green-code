@@ -14,6 +14,8 @@ const known = new Map([
   ["gemini", "gemini"],
   ["person", "you"],
   ["program", "agent"],
+  // The launcher gives this name to a plain engine started by another engine. Its name stays off the screen.
+  ["opencode", "agent"],
 ])
 
 const isAgentName = (value) => typeof value === "string" && agentName.test(value)
