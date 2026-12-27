@@ -34,6 +34,7 @@ ln -s "$repo/green-code" "$launcher"
 cat > "$box/bin/opencode" <<'EOF'
 #!/usr/bin/env bash
 echo "user: ${GREEN_CODE_USER-none}" > "${OPENCODE_RECORD:?}-user"
+echo "own title off: ${OPENCODE_DISABLE_TERMINAL_TITLE-no}" > "${OPENCODE_RECORD:?}-title"
 {
     echo "args:$(printf ' [%s]' "$@")"
     echo "token: ${GREEN_CODE_TOKEN-none}"
@@ -486,13 +487,14 @@ look_settings=$box/look/.config/green-code
 look() {
     local typed=$1
     shift
-    rm -f "$record" "$record-user"
+    rm -f "$record" "$record-user" "$record-title"
     (cd "$box/project" && printf '%s' "$typed" | in_box env HOME="$box/look" PATH="$box/talking:$box/bin:$PATH" \
         GREEN_CODE_LOCAL_URL="$server" "$shell" "$launcher" "$@" > "$box/look-out" 2> "$box/look-err")
     rc=$?
     check_clean "look: $*"
 }
 seen_user() { cat "$record-user" 2>/dev/null || echo 'opencode was not started'; }
+seen_title() { cat "$record-title" 2>/dev/null || echo 'opencode was not started'; }
 # agent_run NAME CONFIG TUI
 agent_run() {
     look '' run hello
@@ -501,6 +503,7 @@ config: $2
 tui: $3
 kit: none" "$(recorded | grep -E '^(args|config|tui|kit):')"
     same "$1: no name is passed on" 'user: none' "$(seen_user)"
+    same "$1: the tab title is left alone" 'own title off: no' "$(seen_title)"
     same "$1: status" 7 "$rc"
     printf '{"type":"text"}\nno line end' > "$box/expected"
     if cmp -s "$box/expected" "$box/look-out"; then pass; else fail "$1: output, byte for byte" "$(cat "$box/look-out")"; fi
@@ -523,10 +526,12 @@ same 'name file mode' '-rw-------' "$(mode "$look_settings/user")"
 printf 'alex\nsecond line\n' > "$look_settings/user"
 look ''
 same 'full screen: the name is passed on' 'user: alex' "$(seen_user)"
+same 'full screen: the look sets the tab title' 'own title off: 1' "$(seen_title)"
 look '' "$box/project"
 same 'full screen in a folder: the name is passed on' 'user: alex' "$(seen_user)"
 look '' session list
 same 'another command: no name' 'user: none' "$(seen_user)"
+same 'another command: the tab title is left alone' 'own title off: no' "$(seen_title)"
 agent_run 'run, signed in' "$look_settings/opencode.json" "$look_settings/tui.json"
 look '' logout
 if [[ -e $look_settings/user ]]; then fail 'signing out removes the name'; else pass; fi
