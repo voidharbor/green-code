@@ -23,11 +23,13 @@ Check the working tree against HEAD, including new files that git does not ignor
   --model NAME     use a model from green-code models
   --diff FILE      check a unified diff without applying it
   --base REV       compare with this revision instead of HEAD
-  --max-seconds N  stop starting parts after this many seconds
+  --max-seconds N  stop starting parts after N seconds, then stop waiting for answers
   --part-tokens N  use parts of 2000 to 60000 tokens
   --estimate       show the part count and time without asking the model"""
 
 ANSWER = 2000
+# After --max-seconds an answer may still be this late, or half that limit if that is less.
+GRACE = 30
 PACKET = 6000
 MAX_PACKETS = 4
 MAX_FILE = 400000
@@ -449,12 +451,20 @@ class Chat:
         self.prompt_tokens = 0
         self.answered = False
         self.failure = None
+        # When to stop waiting for the model, on the monotonic clock, and whether that came.
+        self.stop = None
+        self.late = False
 
     def post(self, body):
         # A direct connection uses no proxy and never follows a redirect.
         url = urlsplit(self.server)
         connection = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
-        client = connection(url.hostname, url.port, timeout=600)
+        wait = 600
+        if self.stop is not None:
+            wait = min(wait, self.stop - time.monotonic())
+            if wait <= 0:
+                raise TimeoutError
+        client = connection(url.hostname, url.port, timeout=wait)
         try:
             client.request("POST", url.path + "/v1/chat/completions", json.dumps(body).encode(), self.headers)
             reply = client.getresponse()
@@ -475,6 +485,10 @@ class Chat:
                 status, data = self.post(body)
             except (OSError, http.client.HTTPException):
                 status, data = 0, b""
+                # Small slack: a wait can end a moment before the clock says so.
+                if self.stop is not None and time.monotonic() >= self.stop - 0.05:
+                    self.late = True
+                    return None, False
             if status == 401:
                 raise Problem(INVALID)
             if status == 400 and self.thinking and re.search(rb"reasoning|think", data, re.IGNORECASE):
@@ -654,6 +668,8 @@ def check(args, chat, start, result):
         return []
 
     missed = result["not_read"]
+    if args.max_seconds is not None:
+        chat.stop = start + args.max_seconds + min(GRACE, args.max_seconds / 2)
     for number, part in enumerate(parts, 1):
         if args.max_seconds is not None and time.monotonic() - start >= args.max_seconds:
             missed.append({"parts": list(range(number, total + 1)), "reason": "time limit"})
@@ -663,10 +679,16 @@ def check(args, chat, start, result):
         read = True
         for i, question in enumerate(questions, 1):
             if not review(chat, part, number, question + "\n" + QUESTION, result):
+                if chat.late:
+                    break
                 if not chat.answered and chat.failure:
                     raise Problem(chat.failure)
                 read = False
             result["packets_checked"] = i
+        if chat.late:
+            # The model is too busy to answer in the time the caller gave.
+            missed.append({"parts": list(range(number, total + 1)), "reason": "time limit"})
+            break
         if read:
             result["parts_read"] += 1
         else:

@@ -205,7 +205,7 @@ Check the working tree against HEAD, including new files that git does not ignor
   --model NAME     use a model from green-code models
   --diff FILE      check a unified diff without applying it
   --base REV       compare with this revision instead of HEAD
-  --max-seconds N  stop starting parts after this many seconds
+  --max-seconds N  stop starting parts after N seconds, then stop waiting for answers
   --part-tokens N  use parts of 2000 to 60000 tokens
   --estimate       show the part count and time without asking the model' "$rc $out"
     not_started "check $word: opencode stays closed"
@@ -906,6 +906,14 @@ launch '' check --max-seconds 0 --part-tokens 2000 --diff "$box/change"
 same 'time limit' '3 PROJECT CHECK: INCOMPLETE, 0 of 4 parts read, nothing found
   not read: parts 1 to 4 (time limit)' "$rc $out"
 same 'no part started' 0 "$(request_count)"
+# The model answers after two seconds. The limit allows one and a half.
+echo 2 > "$control/delay"
+chat '[{}]'
+launch '' check --max-seconds 1 --diff "$box/change"
+rm "$control/delay"
+same 'a late answer is given up on' '3 PROJECT CHECK: INCOMPLETE, 0 of 1 parts read, nothing found
+  not read: part 1 (time limit)' "$rc $out"
+same 'a late answer: asked once, no second try' 1 "$(request_count)"
 chat '[{}, {}, {}, {}, {"text":"CODE: {code}\nFILE: z-big\nQUOTE: rule number 100\nWHY: changed\nFILE: alpha\nQUOTE: Last line for the reader.\nWHY: in another part"}, {}, {}, {}, {"text":"KEEP: 1"}]'
 launch '' check --diff "$box/patch2" --part-tokens 2000 "$(printf '%01700d' 1)"
 same 'line number in a split file' '0 PROJECT CHECK: 4 of 4 parts read, 1 line found
