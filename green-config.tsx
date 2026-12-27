@@ -149,8 +149,17 @@ function openMenu(api: TuiPluginApi, state: State) {
 }
 
 // The program only has a key that goes on to the next effort, so a pick becomes that many steps.
+// True while green-code itself steps through the efforts. The program announces "dispatch" for keys
+// only (1.18.34). Should it ever announce these steps too, they must not count as the person's pick.
+let stepping = false
+
 function setEffort(api: TuiPluginApi, list: string[], from: string | undefined, to: string) {
-  for (let step = stepsTo(list, from, to); step > 0; step--) api.keymap.dispatchCommand("variant.cycle")
+  stepping = true
+  try {
+    for (let step = stepsTo(list, from, to); step > 0; step--) api.keymap.dispatchCommand("variant.cycle")
+  } finally {
+    stepping = false
+  }
 }
 
 function variantsOf(api: TuiPluginApi, prompt: Prompt | undefined) {
@@ -208,7 +217,7 @@ function guardEffort(api: TuiPluginApi, state: State) {
   api.renderer.on("frame", afterFrame)
   api.lifecycle.onDispose(() => { api.renderer.off("frame", afterFrame) })
   api.lifecycle.onDispose(api.keymap.on("dispatch", ({ command }) => {
-    if (command === "variant.cycle") watch.picked(performance.now())
+    if (command === "variant.cycle" && !stepping) watch.picked(performance.now())
   }))
   api.lifecycle.onDispose(api.event.on("session.created", (event) => watch.created(event.properties.info.id)))
 }

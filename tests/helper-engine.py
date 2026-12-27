@@ -459,26 +459,33 @@ def repeats(box):
     check("and the model is told", "already asked" in results(main[-1])[-1], results(main[-1]))
 
 
-def fail():
-    return ("bash", {"command": "exit 3", "description": "A check that fails"})
+def fail(command="exit 3"):
+    return ("bash", {"command": command, "description": "A check that fails"})
 
 
 def reminder(box):
     code = f"import {{ REMINDER }} from {json.dumps(str(REPO / 'helper-state.mjs'))}; process.stdout.write(REMINDER)"
     words = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, text=True, check=True).stdout
+    passes = ("bash", {"command": "true", "description": "Another command, which passes"})
 
     def told(main):
         return [words in one for one in results(main[-1])]
 
-    box.model.plans = {"PLAN-FAILS": [[fail()], [fail()], [fail()]]}
+    box.model.plans = {"PLAN-FAILS": [[fail()], [fail()], [fail()], [fail()], [fail()]]}
     main = box.run("PLAN-FAILS")
-    check("the second failed command in a row brings the reminder to ask, the first and third do not",
-          bool(words) and told(main) == [False, True, False], results(main[-1]))
+    check("the 2nd and the 5th failure of a command bring the reminder to ask, the others do not",
+          bool(words) and told(main) == [False, True, False, False, True], results(main[-1]))
     main = box.run("PLAN-FAILS", variant="auto")
-    check("without ultracode no failed command brings it", told(main) == [False, False, False], results(main[-1]))
-    box.model.plans = {"PLAN-BETWEEN": [[fail()], [("bash", {"command": "true", "description": "A check that passes"})], [fail()]]}
+    check("without ultracode no failed command brings it", told(main) == [False] * 5, results(main[-1]))
+    # A model that is stuck looks around between two runs of its check.
+    box.model.plans = {"PLAN-BETWEEN": [[fail()], [passes], [fail("exit 4")], [fail()]]}
     main = box.run("PLAN-BETWEEN")
-    check("a command that passes in between starts the count anew", told(main) == [False, False, False], results(main[-1]))
+    check("other commands in between do not start the count anew", told(main) == [False, False, False, True], results(main[-1]))
+    # Fails, passes, fails: the file counts the runs.
+    turns = 'n=$(cat reminder-runs 2>/dev/null || echo 0); echo $((n + 1)) > reminder-runs; [ "$n" -eq 1 ]'
+    box.model.plans = {"PLAN-PASSED": [[fail(turns)], [fail(turns)], [fail(turns)]]}
+    main = box.run("PLAN-PASSED")
+    check("a run of the same command that passes does", told(main) == [False, False, False], results(main[-1]))
     box.model.plans = {"PLAN-ASKED": [[fail()], [ask("Why does it fail?")], [fail()]]}
     main = box.run("PLAN-ASKED")
     check("so does a question", told(main) == [False, False, False] and len(box.calls()) == 1, results(main[-1]))

@@ -314,7 +314,7 @@ export default {
       const names = (args.files ?? "").split("\n").map((name) => name.trim()).filter(Boolean)
       const files = await readFiles(names, directory, entry.files)
       // A question that is asked starts the count of failed commands anew.
-      task.fails = 0
+      task.fails.clear()
 
       const key = sameQuestionKey(helper, question, files)
       const earlier = task.asked.get(key)
@@ -389,7 +389,7 @@ export default {
             on = false
           }
         }
-        tasks.set(sessionID, { on, asked, fails: 0 })
+        tasks.set(sessionID, { on, asked, fails: new Map() })
         if (!on) message.tools = { ...message.tools, [TOOL_ID]: false }
       },
 
@@ -406,12 +406,15 @@ export default {
       },
 
       // The reminder to ask, added to the output of a command that failed, see REMINDER.
-      "tool.execute.after": async ({ tool, sessionID }, result) => {
+      "tool.execute.after": async ({ tool, sessionID, args }, result) => {
         const task = tasks.get(sessionID)
         const exit = result?.metadata?.exit
-        if (tool !== "bash" || !task?.on) return
-        task.fails = failsAfter(task.fails, exit)
-        if (exit && reminderDue(task.fails) && typeof result.output === "string") {
+        const command = typeof args?.command === "string" ? args.command.trim() : ""
+        if (tool !== "bash" || !task?.on || !command) return
+        const fails = failsAfter(task.fails.get(command) ?? 0, exit)
+        if (fails) task.fails.set(command, fails)
+        else task.fails.delete(command)
+        if (exit && reminderDue(fails) && typeof result.output === "string") {
           result.output = `${result.output}\n\n${REMINDER}`
         }
       },

@@ -275,7 +275,7 @@ test("the helper starts exactly as in the real test", () => {
   })
 })
 
-test("failed commands are counted in a row", () => {
+test("the failures of a command are counted until it passes", () => {
   assert.equal(failsAfter(0, 1), 1)
   assert.equal(failsAfter(1, 2), 2)
   assert.equal(failsAfter(5, 0), 0)
@@ -284,7 +284,7 @@ test("failed commands are counted in a row", () => {
   assert.equal(failsAfter(3, null), 3)
 })
 
-test("the reminder comes after 2 failed commands in a row and then after every 3 more", () => {
+test("the reminder comes with the 2nd failure of a command and then with every 3rd after that", () => {
   const due = []
   for (let fails = 0; fails <= 12; fails++) if (reminderDue(fails)) due.push(fails)
   assert.deepEqual(due, [2, 5, 8, 11])

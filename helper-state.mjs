@@ -26,20 +26,21 @@ export const INSTRUCTION =
   "notes into a question. Do not start another AI with the command tool. The answer is advice: check it, make the " +
   "edits and run the checks yourself, and write your own HAND-OFF note with only what you ran."
 
-// Said with the output of a failed command. A small model in a loop of failing checks does not think of
-// asking by itself: in the trial one test failed 22 times in a row and no question came.
+// Said with the output of a command that failed again. A small model in a loop of failing checks does not
+// think of asking by itself: in the trial one test failed 22 times and no question came.
 export const REMINDER =
-  "ultracode: commands have failed several times in a row. If the same check keeps failing, ask with the tool " +
+  "ultracode: this command has failed several times now. If you cannot see why, ask with the tool " +
   `${TOOL_ID}: say what you tried, give the error and name the files.`
 
-// How many commands have failed in a row, after one more that ended with this status. A command that
-// was stopped has no status and changes nothing.
+// How often one command has failed since it last passed, after one more run that ended with this status.
+// Other commands in between do not count: a model that is stuck looks around between two runs of its check.
+// A command that was stopped has no status and changes nothing.
 export function failsAfter(fails, exit) {
   if (typeof exit !== "number") return fails
   return exit === 0 ? 0 : fails + 1
 }
 
-// The reminder comes after 2 failed commands in a row, and then after every 3 more.
+// The reminder comes with the 2nd failure of a command, and then with every 3rd after that.
 export function reminderDue(fails) {
   return fails >= 2 && (fails - 2) % 3 === 0
 }
