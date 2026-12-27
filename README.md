@@ -65,7 +65,7 @@ Type `/models` inside the screen to switch models. Only green-code's own models 
 
 `green-code whoami` shows who is signed in. `green-code logout` signs out and removes the sign-in from the computer. The next `green-code login` remembers the address. If you sign in again while you are signed in, the old sign-in is ended once the new one has worked.
 
-The sign-in is kept in `~/.config/green-code`, readable only by you. Nothing personal is written to the `green-code` folder.
+The sign-in is kept in `~/.config/green-code`, readable only by you. Nothing personal is written to the `green-code` folder. The engine reads the sign-in from that file. It is not put into the environment, so the commands the model runs and the browser tools are not handed it. They can still read the file, as any program of yours can.
 
 It runs with `--auto` here too: the model edits files and runs commands on your computer without asking. Read "Know this before you run it" below first.
 

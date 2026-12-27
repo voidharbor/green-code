@@ -22,6 +22,7 @@ TEST_BASH=/path/to/bash-3.2 bash tests/run.sh
 - The server is not trusted with code. It sends a plain list of model names and context sizes. `make_config` in `green-code` checks the list and writes the OpenCode config itself. Never save a config, plugin, command or instruction text that came from the server.
 - Three things hold the same config and change together: `make_config` in `green-code` (signed in), the `config()` helper at the top of `tests/run.sh`, and `opencode.json` (the machine that runs Ollama).
 - Secrets never go on a command line. The launcher hands them to curl through files in a private work folder.
+- The sign-in token never goes into the engine's environment either: the config names its file (`{file:./token}`), because every command the model runs inherits the environment.
 - Sentences the launcher prints are pinned by `tests/run.sh` and read by programs as well as people. Change the test in the same commit.
 - Other agents start `green-code run` and read what it prints. Nothing decorative goes to its output, and nothing may slow its start.
 - `green-code run` must never wait on an input nobody writes to. Started by a program it reads standard input only from a file or with `--stdin`. The engine alone would wait forever on an input that stays open.

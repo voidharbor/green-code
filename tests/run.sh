@@ -84,7 +84,7 @@ print(json.dumps({
     "provider": {"deepthought": {
         "name": "Deep Thought",
         "npm": "@ai-sdk/openai-compatible",
-        "options": {"baseURL": server + "/v1", "apiKey": "{env:GREEN_CODE_TOKEN}",
+        "options": {"baseURL": server + "/v1", "apiKey": "{file:./token}",
                     "headers": {"X-Green-Code-Agent": "{env:GREEN_CODE_AGENT}"}},
         "models": {name: {"name": name, "tool_call": True, "reasoning": True, "temperature": True,
                           "limit": {"context": int(context), "output": 8192},
@@ -258,6 +258,9 @@ same 'the model of a plain OpenCode' 'opencode' "$(agent_seen OPENCODE=1 AI_AGEN
 same 'only letters, digits, dot, dash' 'ab.c-dx' "$(agent_seen GREEN_CODE_AGENT='A b"./c-d: {x}*')"
 same 'at most 32 characters' 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' "$(agent_seen GREEN_CODE_AGENT=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"
 same 'a name with nothing usable in it' 'program' "$(agent_seen GREEN_CODE_AGENT='!!!')"
+rm -f "$record"
+(cd "$box/project" && in_box GREEN_CODE_TOKEN=left-over "$shell" "$launcher" run hello < /dev/null > /dev/null 2>&1)
+has 'not signed in: a token inherited from the caller is dropped' 'token: none' "$(recorded)"
 
 echo 'The engine must not update itself'
 update_seen() { cat "$record-update" 2>/dev/null || echo 'opencode was not started'; }
@@ -502,7 +505,7 @@ launch '' whoami
 same 'whoami' "0 anna on $server" "$rc $out"
 
 echo 'Start when signed in'
-signed_in_env="token: $token
+signed_in_env="token: none
 config: $settings/opencode.json
 tui: $settings/tui.json
 home: $repo
@@ -534,6 +537,24 @@ launch '' whoami please
 same 'whoami with another word: status' 1 "$rc"
 launch '' run --help
 same 'run --help when signed in: goes to opencode' 'args: [run] [--auto] [--help]' "$(recorded | head -n 1)"
+
+echo 'The token stays out of the environment'
+rm -f "$record"
+(cd "$box/project" && in_box GREEN_CODE_TOKEN=left-over "$shell" "$launcher" run hello < /dev/null > /dev/null 2>&1)
+has 'signed in: one inherited from the caller is dropped' 'token: none' "$(recorded)"
+# A config saved by an older green-code asks for the token in the environment.
+cp "$settings/opencode.json" "$box/config-new"
+python3 -c 'import sys
+path = sys.argv[1]
+text = open(path).read()
+assert text.count("{file:./token}") == 1
+open(path, "w").write(text.replace("{file:./token}", "{env:GREEN_CODE_TOKEN}"))' "$settings/opencode.json"
+launch '' run hello
+has 'a config saved by an older green-code still gets the token' "token: $token" "$(recorded)"
+cp "$box/config-new" "$settings/opencode.json"
+rm "$box/config-new"
+launch '' run hello
+has 'with the config of today the engine gets none' 'token: none' "$(recorded)"
 
 echo 'Project check with a sign-in'
 git -C "$project" init -q
