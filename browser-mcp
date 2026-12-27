@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Starts the browser tools that /chrome turns on. OpenCode runs this, not a person.
+# Must run on bash 3.2, the version macOS ships.
+#
+# The browser is a separate Chrome with an empty profile. It is not your own Chrome
+# and it has none of your sign-ins.
+#
+#   GREEN_CODE_CHROME           path of the Chrome to use
+#   GREEN_CODE_CHROME_HEADLESS  1 = no window, 0 = always a window
+#   GREEN_CODE_CHROME_KEEP      1 = keep one profile between runs, so sign-ins stay
+set -euo pipefail
+
+version=1.9.0
+data=${XDG_DATA_HOME:-$HOME/.local/share}/green-code/chrome
+
+if ! command -v npx > /dev/null 2>&1; then
+    echo 'green-code: the browser tools need Node.js (the npx command). Install Node.js and try again.' >&2
+    exit 1
+fi
+
+# The newest Chrome that "npx @puppeteer/browsers install chrome@stable --path $data" put there.
+downloaded_chrome() {
+    local found='' path
+    for path in "$data"/chrome/*/chrome-*/chrome; do
+        [[ -x $path ]] && found=$path
+    done
+    printf '%s' "$found"
+}
+
+chrome=${GREEN_CODE_CHROME:-}
+[[ -n $chrome ]] || chrome=$(downloaded_chrome)
+
+set -- --usageStatistics=false \
+    --categoryEmulation=false --categoryPerformance=false --categoryNetwork=false
+[[ ${GREEN_CODE_CHROME_KEEP:-0} == 1 ]] || set -- "$@" --isolated
+[[ -z $chrome ]] || set -- "$@" --executablePath "$chrome"
+
+headless=${GREEN_CODE_CHROME_HEADLESS:-}
+if [[ -z $headless && $(uname -s) == Linux && -z ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]]; then
+    headless=1
+fi
+[[ $headless != 1 ]] || set -- "$@" --headless
+
+export CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS=1
+exec npx -y "chrome-devtools-mcp@$version" "$@"

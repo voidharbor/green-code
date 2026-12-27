@@ -3,6 +3,16 @@
   "plugin": [
     "./local-sampling.mjs"
   ],
+  "mcp": {
+    "chrome": {
+      "type": "local",
+      "command": [
+        "{env:GREEN_CODE_HOME}/browser-mcp"
+      ],
+      "enabled": false,
+      "timeout": 120000
+    }
+  },
   "model": "ollama/qwen4-2bit",
   "provider": {
     "ollama": {

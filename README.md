@@ -63,6 +63,8 @@ It runs with `--auto` here too: the model edits files and runs commands on your 
 | `server-url` | The address `green-code login` uses when none is given. `https://not-set.invalid` means not set. |
 | `tui.json` | The `matrix` theme and the edit panel. |
 | `follow-edits.tsx`, `latest-edit.mjs` | The "Latest edit" panel. In a wide terminal it sits in the sidebar and shows the last diff, up to 48 lines. At 120 columns or less it is a two line strip at the bottom. |
+| `chrome-toggle.mjs`, `browser-mcp` | `/chrome`: the switch inside the screen, and the script that starts the browser tools. |
+| `claude-import.py` | `green-code import`. Needs Python 3. |
 | `local-sampling.mjs` | Sends temperature 0.7 and top_p 0.8 with every request to the Ollama models, on this machine or on the server. Ollama's OpenAI-compatible endpoint needs them on each request. |
 | `tests/` | `bash tests/run.sh` checks the launcher against a fake server. It needs Python 3. |
 
@@ -114,14 +116,65 @@ green-code                       start in the current folder
 green-code ~/some/project        start in that folder
 green-code run "fix the test"    send one prompt, no full screen app
 green-code models                any other opencode command passes straight through
+green-code import                bring in your Claude Code skills, commands and MCP servers
 green-code help                  list the commands
 ```
 
 If you are signed in to a server, it uses the server. If not, it uses Ollama on this machine. To go back to Ollama on this machine, run `green-code logout`.
+
+## The browser: /chrome
+
+Type `/chrome` inside green-code to give the model a browser. It can then open pages, read them, click and fill in forms. Type `/chrome` again to take the browser away.
+
+The browser tools are off when green-code starts, because their descriptions take about 4,500 tokens of the model's context for as long as they are on. On a model with a context of 32768 that is a seventh of everything it can hold.
+
+The browser is a separate Chrome with an empty profile. It is not your own Chrome and it has none of your sign-ins. The model reads a page as text, so it works with models that cannot see pictures.
+
+What it needs:
+
+- Node.js, for the `npx` command. The tools are [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp) 1.9.0, fetched by `npx` the first time.
+- Chrome. On a Mac the installed Chrome is found by itself. On Linux, or on Windows inside WSL, download one into green-code's own folder once:
+
+  ```
+  npx -y @puppeteer/browsers install chrome@stable --path ~/.local/share/green-code/chrome
+  ```
+
+Three settings, as environment variables: `GREEN_CODE_CHROME` is the path of another Chrome to use. `GREEN_CODE_CHROME_HEADLESS=1` runs it without a window, which is also what happens on a Linux machine with no screen. `GREEN_CODE_CHROME_KEEP=1` keeps one profile between runs, so sign-ins you make in that Chrome stay.
+
+`/chrome` works in the full screen app. `green-code run` has no browser.
+
+## Bring in your Claude Code setup
+
+If Claude Code is set up on the same computer, one command gives green-code the same skills, slash commands and MCP servers:
+
+```
+green-code import
+```
+
+It reads `~/.claude` and `~/.claude.json` and writes `~/.config/green-code/kit`. It changes nothing in Claude Code, and nothing leaves the computer. Everyone runs it on their own computer and gets their own things. Run it again after you add or update something in Claude Code.
+
+| What | How it comes over |
+|---|---|
+| Skills | OpenCode already reads `~/.claude/skills` by itself. The import adds the skills of every plugin that is switched on. |
+| Slash commands | Your own from `~/.claude/commands` and the plugins' commands, with the Claude-only settings taken off. |
+| MCP servers | From `~/.claude.json` and the plugins. All of them come over switched off. Turn one on inside green-code with `/mcps`. |
+
+Some things stay out:
+
+- A skill or command that names a tool only Claude has, such as the Claude Chrome extension or a connector of the Claude account. The report lists each one with the reason.
+- Connectors of the Claude account itself, such as Gmail and Google Drive. They live in the account, not on the computer.
+- Plugin hooks and agents.
+- Every name you put in `~/.config/green-code/import-skip`, one per line. `#` starts a comment. A line `+name` brings something in that the import would leave out.
+
+Each skill adds a line to what the model reads at the start of every chat. The report says how many tokens the whole list takes. If that is too much for your model, put names in the skip file.
+
+`green-code import --dry-run` shows what would come in and writes nothing. `green-code import --remove` takes it all out again.
 
 ## Know this before you run it
 
 - It starts OpenCode with `--auto`. Anything that is not explicitly denied is approved without asking, so the model edits files and runs commands on its own. Run it in a folder you can restore, such as a git repo with your work committed.
 - If you are not signed in and Ollama is not running, it says `Not signed in` and stops. If the model name is not in `ollama list`, OpenCode still opens and the first message fails.
 - `limit.context` has to match the context the Ollama model really runs with. If the model's is smaller, Ollama drops the oldest part of the conversation without saying so.
-- The panel uses OpenCode's TUI plugin API, and an OpenCode update can break it. If the screen fails to start after an update, delete the `plugin` line from `tui.json`.
+- The panel and `/chrome` use OpenCode's TUI plugin API, and an OpenCode update can break them. If the screen fails to start after an update, delete the `plugin` line from `tui.json`.
+- With `/chrome` on, the model can open any address on the internet and act on what it reads there. A page can hold text written to steer a model. Turn the browser off when you do not need it.
+- An imported command runs with `--auto` like everything else. Keep commands that send mail, spend money or price a job out of the import with the skip file.

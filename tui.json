@@ -1,5 +1,8 @@
 {
   "$schema": "https://opencode.ai/tui.json",
   "theme": "matrix",
-  "plugin": ["./follow-edits.tsx"]
+  "plugin": [
+    "./follow-edits.tsx",
+    "./chrome-toggle.mjs"
+  ]
 }

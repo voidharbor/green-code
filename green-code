@@ -44,7 +44,12 @@ green-code: a coding helper that runs in your terminal.
   green-code logout               sign out on this computer
   green-code whoami               show who is signed in, and where
   green-code models               list the models you can use
+  green-code import               bring in the skills, commands and MCP servers
+                                  of the Claude Code on this computer
   green-code help                 show this text
+
+Inside green-code, /chrome turns the browser tools on and off, and /mcps does
+the same for every other MCP server.
 
 Everything else goes straight to OpenCode. See: opencode --help
 EOF
@@ -187,7 +192,7 @@ make_config() {
     [[ -n $first ]] || return 1
     [[ $names == *" $default "* ]] || default=$first
     # shellcheck disable=SC2016
-    printf '{"$schema": "https://opencode.ai/config.json", "plugin": ["./local-sampling.mjs"], "model": "deepthought/%s", "provider": {"deepthought": {"name": "Deep Thought", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "%s/v1", "apiKey": "{env:GREEN_CODE_TOKEN}"}, "models": {%s}}}}\n' \
+    printf '{"$schema": "https://opencode.ai/config.json", "plugin": ["./local-sampling.mjs"], "mcp": {"chrome": {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"], "enabled": false, "timeout": 120000}}, "model": "deepthought/%s", "provider": {"deepthought": {"name": "Deep Thought", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "%s/v1", "apiKey": "{env:GREEN_CODE_TOKEN}"}, "models": {%s}}}}\n' \
         "$default" "$server" "$models"
 }
 
@@ -207,7 +212,7 @@ refresh_config() {
 # copy_look_files [all]: without "all", only the copies that are missing or old.
 copy_look_files() {
     local name
-    for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs; do
+    for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs chrome-toggle.mjs; do
         if [[ ${1:-} == all || ! -e $settings/$name || $app_dir/$name -nt $settings/$name ]]; then
             save "$name" < "$app_dir/$name"
         fi
@@ -371,6 +376,12 @@ launch() {
     # exec skips the EXIT trap.
     cleanup
     umask "$caller_umask"
+    # The configs name the browser tools through this, so they work from any folder.
+    export GREEN_CODE_HOME="$app_dir"
+    # What "green-code import" wrote: this person's own skills, commands and MCP servers.
+    if [[ -d $settings/kit ]]; then
+        export OPENCODE_CONFIG_DIR="$settings/kit"
+    fi
     if [[ ${1:-} == run ]]; then
         shift
         exec opencode run --auto "$@"
@@ -379,6 +390,14 @@ launch() {
         exec opencode "$@"
     fi
     exec opencode --auto "$@"
+}
+
+import_claude() {
+    command -v python3 > /dev/null 2>&1 || die 'green-code import needs python3. Install it and try again.'
+    mkdir -p -- "$settings"
+    chmod 700 "$settings"
+    cleanup
+    exec python3 "$app_dir/claude-import.py" --out "$settings/kit" --skip-file "$settings/import-skip" "$@"
 }
 
 start_signed_in() {
@@ -425,6 +444,10 @@ main() {
             ;;
         logout) logout ;;
         whoami) whoami_command ;;
+        import)
+            shift
+            import_claude "$@"
+            ;;
         *)
             if signed_in; then
                 start_signed_in "$@"

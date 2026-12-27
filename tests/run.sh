@@ -38,6 +38,8 @@ cat > "$box/bin/opencode" <<'EOF'
     echo "token: ${GREEN_CODE_TOKEN-none}"
     echo "config: ${OPENCODE_CONFIG-none}"
     echo "tui: ${OPENCODE_TUI_CONFIG-none}"
+    echo "home: ${GREEN_CODE_HOME-none}"
+    echo "kit: ${OPENCODE_CONFIG_DIR-none}"
     echo "umask: $(umask)"
 } > "$OPENCODE_RECORD"
 EOF
@@ -52,6 +54,8 @@ server, default, models = sys.argv[1], sys.argv[2], sys.argv[3:]
 print(json.dumps({
     "$schema": "https://opencode.ai/config.json",
     "plugin": ["./local-sampling.mjs"],
+    "mcp": {"chrome": {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"],
+                       "enabled": False, "timeout": 120000}},
     "model": "deepthought/" + default,
     "provider": {"deepthought": {
         "name": "Deep Thought",
@@ -154,6 +158,8 @@ local_url=$server
 local_env="token: none
 config: $repo/opencode.json
 tui: $repo/tui.json
+home: $repo
+kit: none
 umask: $(umask)"
 launch ''
 same 'start' "args: [--auto]
@@ -256,10 +262,10 @@ same 'token file mode' '-rw-------' "$(mode "$settings/token")"
 same 'folder mode' 'drwx------' "$(mode "$settings")"
 same 'config' "$(config small small 65536 Big_1.5:q3-x 32768)" "$(saved_config)"
 same 'config file mode' '-rw-------' "$(mode "$settings/opencode.json")"
-for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs; do
+for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs chrome-toggle.mjs; do
     if cmp -s "$repo/$name" "$settings/$name"; then pass; else fail "$name is copied"; fi
 done
-same 'nothing else in the folder' 'follow-edits.tsx latest-edit.mjs local-sampling.mjs opencode.json server token tui.json ' \
+same 'nothing else in the folder' 'chrome-toggle.mjs follow-edits.tsx latest-edit.mjs local-sampling.mjs opencode.json server token tui.json ' \
     "$(cd "$settings" && printf '%s ' *)"
 launch '' whoami
 same 'whoami' "0 anna on $server" "$rc $out"
@@ -268,6 +274,8 @@ echo 'Start when signed in'
 signed_in_env="token: $token
 config: $settings/opencode.json
 tui: $settings/tui.json
+home: $repo
+kit: none
 umask: $(umask)"
 launch ''
 same 'start' "args: [--auto]
@@ -282,6 +290,156 @@ $signed_in_env" "$(recorded)"
 launch '' session list
 same 'another command' "args: [session] [list]
 $signed_in_env" "$(recorded)"
+
+echo 'Import from Claude Code'
+claude=$box/home/.claude
+plugin=$claude/plugins/cache/shop/tools/1.0
+off_plugin=$claude/plugins/cache/shop/unused/1.0
+mkdir -p "$claude/skills/plain" "$claude/skills/browser-only" "$claude/skills/.trash/x/old" "$claude/skills/unwanted" \
+    "$claude/commands" "$plugin/skills/from-plugin" "$plugin/commands" "$plugin/hooks" "$off_plugin/skills/never"
+printf -- '---\nname: plain\ndescription: A plain skill\n---\nDo the thing.\n' > "$claude/skills/plain/SKILL.md"
+printf -- '---\nname: browser-only\ndescription: x\n---\nCall mcp__claude-in-chrome__navigate first.\n' > "$claude/skills/browser-only/SKILL.md"
+printf -- '---\nname: old\ndescription: x\n---\nGone.\n' > "$claude/skills/.trash/x/old/SKILL.md"
+printf -- '---\nname: unwanted\ndescription: x\n---\nFine, but not wanted.\n' > "$claude/skills/unwanted/SKILL.md"
+printf -- '---\nname: from-plugin\ndescription: From a plugin\n---\nBody.\n' > "$plugin/skills/from-plugin/SKILL.md"
+printf -- '---\nname: never\ndescription: x\n---\nBody.\n' > "$off_plugin/skills/never/SKILL.md"
+# shellcheck disable=SC2016
+printf -- '---\ndescription: Say it "short": now\nmodel: opus\nallowed-tools: Bash\nargument-hint: "[x]"\n---\n\nAnswer $ARGUMENTS in one line.\n' > "$claude/commands/short.md"
+printf -- 'No front matter here.\n' > "$claude/commands/bare.md"
+printf -- '---\ndescription: x\n---\nUse mcp__claude_ai_Gmail__send_message.\n' > "$claude/commands/mailer.md"
+printf -- '---\ndescription: x\n---\nPrice the job.\n' > "$claude/commands/pricing.md"
+printf -- '---\ndescription: The plugin one\n---\nPlugin body.\n' > "$plugin/commands/short.md"
+printf -- '---\ndescription: Only in the plugin\n---\nPlugin body.\n' > "$plugin/commands/extra.md"
+cat > "$plugin/.mcp.json" <<'JSON'
+{"mcpServers": {"plugin-tool": {"command": "${CLAUDE_PLUGIN_ROOT}/bin/serve", "args": ["--fast"]}}}
+JSON
+cat > "$claude/plugins/installed_plugins.json" <<JSON
+{"version": 2, "plugins": {"tools@shop": [{"installPath": "$plugin"}], "unused@shop": [{"installPath": "$off_plugin"}]}}
+JSON
+echo '{"enabledPlugins": {"tools@shop": true, "unused@shop": false}}' > "$claude/settings.json"
+cat > "$box/home/.claude.json" <<'JSON'
+{"mcpServers": {
+  "search": {"type": "http", "url": "https://search.example/mcp", "headers": {"Authorization": "Bearer ${SEARCH_KEY}"}},
+  "files": {"type": "stdio", "command": "npx", "args": ["-y", "files-mcp"], "env": {"ROOT": "/data"}},
+  "chrome-devtools": {"type": "stdio", "command": "npx", "args": ["-y", "chrome-devtools-mcp@1.9.0"]},
+  "broken": {"type": "stdio"},
+  "hidden": {"type": "http", "url": "https://hidden.example/mcp"}}}
+JSON
+printf '# mine\nunwanted\npricing   # a price needs a person\nhidden\n' > "$settings/import-skip"
+claude_files() { (cd "$claude" && find . -type f -exec cksum {} + | sort); }
+before=$(claude_files)
+kit_part() {
+    python3 -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))[sys.argv[2]], sort_keys=True))' \
+        "$settings/kit/opencode.json" "$1" 2>&1
+}
+
+launch '' import --dry-run
+same 'dry run: status' 0 "$rc"
+has 'dry run: says so' 'dry run, nothing written' "$out"
+if [[ -e $settings/kit ]]; then fail 'dry run: writes nothing'; else pass; fi
+
+launch '' import
+same 'status' 0 "$rc"
+not_started 'opencode stays closed'
+same 'kit folder mode' 'drwx------' "$(mode "$settings/kit")"
+same 'kit config mode' '-rw-------' "$(mode "$settings/kit/opencode.json")"
+same 'plugin skills are added, a plugin that is off is not' "{\"paths\": [\"$plugin/skills\"]}" "$(kit_part skills)"
+same 'skills that cannot work are hidden' \
+    '{"skill": {"browser-only": "deny", "old": "deny", "unwanted": "deny"}}' "$(kit_part permission)"
+same 'servers come over switched off' "{\"files\": {\"command\": [\"npx\", \"-y\", \"files-mcp\"], \"enabled\": false, \"environment\": {\"ROOT\": \"/data\"}, \"type\": \"local\"}, \"plugin-tool\": {\"command\": [\"$plugin/bin/serve\", \"--fast\"], \"enabled\": false, \"type\": \"local\"}, \"search\": {\"enabled\": false, \"headers\": {\"Authorization\": \"Bearer {env:SEARCH_KEY}\"}, \"type\": \"remote\", \"url\": \"https://search.example/mcp\"}}" "$(kit_part mcp)"
+same 'commands' 'bare.md extra.md short.md ' "$(cd "$settings/kit/commands" && printf '%s ' *)"
+# shellcheck disable=SC2016
+same 'your own command wins, only the description is kept' '---
+description: "Say it \"short\": now"
+---
+
+Answer $ARGUMENTS in one line.' "$(cat "$settings/kit/commands/short.md")"
+same 'a command without front matter' 'No front matter here.' "$(cat "$settings/kit/commands/bare.md")"
+has 'report: skills' 'Skills the model can use: 2' "$out"
+has 'report: Claude-only skill' 'skill browser-only: needs the Claude Chrome extension' "$out"
+has 'report: trash' "skill old: is in Claude's trash" "$out"
+has 'report: skip file, skill' 'skill unwanted: in your skip file' "$out"
+has 'report: skip file, command' 'command pricing: in your skip file' "$out"
+has 'report: Claude-only command' 'command mailer: needs a connector of the Claude account' "$out"
+has 'report: skip file, server' 'MCP server hidden: in your skip file' "$out"
+has 'report: browser' 'MCP server chrome-devtools: /chrome already is the browser' "$out"
+has 'report: broken server' 'MCP server broken: has neither a command nor an address' "$out"
+has 'report: hooks' 'tools: hooks' "$out"
+same 'the Claude folder is untouched' "$before" "$(claude_files)"
+launch ''
+has 'the kit is passed on' "kit: $settings/kit" "$(recorded)"
+
+printf '+browser-only\n+pricing\n' > "$settings/import-skip"
+rm "$claude/commands/bare.md"
+launch '' import
+same 'a + line brings it in anyway' '{"skill": {"old": "deny"}}' "$(kit_part permission)"
+same 'the kit is rebuilt, not added to' 'extra.md pricing.md short.md ' "$(cd "$settings/kit/commands" && printf '%s ' *)"
+same 'no spare folders left' 'kit ' "$(cd "$settings" && printf '%s ' kit*)"
+
+launch '' import --remove
+same 'remove: status' 0 "$rc"
+if [[ -e $settings/kit ]]; then fail 'remove: the kit is gone'; else pass; fi
+launch ''
+has 'remove: no kit is passed on' 'kit: none' "$(recorded)"
+mkdir "$settings/kit"
+echo mine > "$settings/kit/notes"
+launch '' import
+same 'a folder it did not write: status' 1 "$rc"
+has 'a folder it did not write: says so' 'did not write' "$out"
+same 'a folder it did not write: left alone' 'mine' "$(cat "$settings/kit/notes")"
+launch '' import --remove
+same 'remove, a folder it did not write: status' 1 "$rc"
+same 'remove, a folder it did not write: left alone' 'mine' "$(cat "$settings/kit/notes")"
+rm -r "$settings/kit" "$settings/import-skip"
+mv "$claude" "$box/home/claude-away"
+launch '' import
+same 'no Claude Code: status' 1 "$rc"
+has 'no Claude Code: says so' 'There is nothing to import on this computer' "$out"
+
+echo 'Browser tools'
+cat > "$box/bin/npx" <<'SCRIPT'
+#!/usr/bin/env bash
+echo "npx:$(printf ' [%s]' "$@")"
+SCRIPT
+chmod +x "$box/bin/npx"
+browser() {
+    out=$(in_box "$@" "$shell" "$repo/browser-mcp" 2>&1)
+    rc=$?
+}
+browser env GREEN_CODE_CHROME_HEADLESS=0
+same 'plain: status' 0 "$rc"
+same 'plain' 'npx: [-y] [chrome-devtools-mcp@1.9.0] [--usageStatistics=false] [--categoryEmulation=false] [--categoryPerformance=false] [--categoryNetwork=false] [--isolated]' "$out"
+browser env GREEN_CODE_CHROME_HEADLESS=1
+has 'no window when asked' '[--isolated] [--headless]' "$out"
+browser env GREEN_CODE_CHROME_HEADLESS=0 GREEN_CODE_CHROME_KEEP=1
+lacks 'a kept profile' '--isolated' "$out"
+browser env GREEN_CODE_CHROME_HEADLESS=0 GREEN_CODE_CHROME='/some where/chrome'
+has 'a named Chrome' '[--executablePath] [/some where/chrome]' "$out"
+downloaded=$box/home/.local/share/green-code/chrome/chrome
+mkdir -p "$downloaded/linux-1.0/chrome-linux64" "$downloaded/linux-2.0/chrome-linux64"
+for found in "$downloaded"/linux-*/chrome-linux64; do
+    printf '#!/bin/sh\n' > "$found/chrome"
+    chmod +x "$found/chrome"
+done
+browser env GREEN_CODE_CHROME_HEADLESS=0
+has 'a downloaded Chrome, the newest' "[--executablePath] [$downloaded/linux-2.0/chrome-linux64/chrome]" "$out"
+browser env GREEN_CODE_CHROME_HEADLESS=0 GREEN_CODE_CHROME=/other/chrome
+has 'a named Chrome wins over a downloaded one' '[--executablePath] [/other/chrome]' "$out"
+mkdir "$box/tools"
+ln -s "$(command -v uname)" "$box/tools/uname"
+out=$(env -i HOME="$box/home" PATH="$box/tools" "$shell" "$repo/browser-mcp" 2>&1)
+same 'no Node.js: status' 1 "$?"
+has 'no Node.js: says so' 'need Node.js' "$out"
+python3 - "$repo" <<'PYTHON'
+import json, sys
+repo = sys.argv[1]
+config = json.load(open(repo + "/opencode.json"))
+tui = json.load(open(repo + "/tui.json"))
+assert config["mcp"]["chrome"] == {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"],
+                                   "enabled": False, "timeout": 120000}, config["mcp"]
+assert "./chrome-toggle.mjs" in tui["plugin"], tui
+PYTHON
+same 'the local config holds the browser tools, switched off' 0 "$?"
 
 echo 'Refresh'
 printf 'default new-1\nnew-1 1\n' > "$control/models"
