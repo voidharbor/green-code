@@ -27,7 +27,9 @@ Check the working tree against HEAD, including new files that git does not ignor
   --part-tokens N  use parts of 2000 to 60000 tokens
   --estimate       show the part count and time without asking the model"""
 
-ANSWER = 2000
+ANSWER = 4000
+# The model's thinking counts against the room for its answer. A second try gets this much.
+MORE = 8000
 # After --max-seconds an answer may still be this late, or half that limit if that is less.
 GRACE = 30
 PACKET = 6000
@@ -454,6 +456,11 @@ class Chat:
         # When to stop waiting for the model, on the monotonic clock, and whether that came.
         self.stop = None
         self.late = False
+        self.last_prompt = 0
+
+    def more_room(self):
+        # As much as the window leaves after the prompt that was just sent.
+        return max(ANSWER, min(MORE, self.context - self.last_prompt))
 
     def post(self, body):
         # A direct connection uses no proxy and never follows a redirect.
@@ -472,9 +479,9 @@ class Chat:
         finally:
             client.close()
 
-    def ask(self, system, user):
+    def ask(self, system, user, room=ANSWER):
         body = {
-            "model": self.model, "stream": False, "temperature": 0, "max_tokens": ANSWER,
+            "model": self.model, "stream": False, "temperature": 0, "max_tokens": room,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         }
         if self.thinking:
@@ -516,7 +523,8 @@ class Chat:
             if type(tokens) is not int or tokens < 0:
                 tokens = 0
             self.prompt_tokens += tokens
-            if tokens + ANSWER > self.context:
+            self.last_prompt = tokens
+            if tokens + room > self.context:
                 return None, True
             text = reply["choices"][0]["message"]["content"]
             return text if isinstance(text, str) else "", False
@@ -599,8 +607,9 @@ def review(chat, part, number, user, result, split=True):
     data = "".join(piece.text() for piece in part)
     code = hashlib.sha256(data.encode()).hexdigest()[:8]
     system = f"{REVIEW}\nPART {number} CODE {code}\n{data}"
+    room = ANSWER
     for _ in range(2 if split else 1):
-        text, overflow = chat.ask(system, user)
+        text, overflow = chat.ask(system, user, room)
         if overflow:
             smaller = halves(part) if split else []
             if not smaller:
@@ -614,6 +623,8 @@ def review(chat, part, number, user, result, split=True):
         if rest is not None:
             verify(part, number, rest, result)
             return True
+        # At temperature 0 the same request ends the same way, so the second one gets more room.
+        room = chat.more_room()
     return False
 
 
@@ -627,7 +638,10 @@ def decide(chat, change, result):
     )
     if result["packets_total"] > 1:
         change += "\n(change continues)"
-    text, _ = chat.ask(DECIDE, f"{change}\nNOTES\n{notes}\n{RANK}")
+    question = f"{change}\nNOTES\n{notes}\n{RANK}"
+    text, _ = chat.ask(DECIDE, question)
+    if text is not None and not text.strip():
+        text, _ = chat.ask(DECIDE, question, chat.more_room())
     answer = re.sub(r"[*`]", "", THOUGHT.sub("", text or ""))
     match = re.search(r"(?im)^\s*KEEP\s*:\s*(NONE\b|[0-9]+(?:\s*,\s*[0-9]+)*)", answer)
     result["ranked"] = bool(match)

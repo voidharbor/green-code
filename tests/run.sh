@@ -729,7 +729,7 @@ for request in (part, decision):
     assert request["auth"] == "Bearer " + Path(sys.argv[2]).read_text().strip()
     assert request["agent"] == "program"
     body = request["form"]
-    assert body["model"] == "small" and body["max_tokens"] == 2000
+    assert body["model"] == "small" and body["max_tokens"] == 4000
     assert body["temperature"] == 0 and body["stream"] is False and body["reasoning_effort"] == "high"
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
     for marker in (".env.local", "private marker", "binary marker", "locked marker", "hidden generated"):
@@ -774,7 +774,10 @@ launch '' check
 same 'missing and wrong codes' '3 PROJECT CHECK: INCOMPLETE, 0 of 1 parts read, nothing found
   not read: part 1 (no answer)' "$rc $out"
 same 'one code retry' 2 "$(request_count)"
-same 'retry the identical request' "$(head -n 1 "$control/requests")" "$(last_request)"
+# Only the room for the answer differs, so a server that keeps the prompt reads nothing twice.
+first=$(head -n 1 "$control/requests")
+same 'retry the same question with more room' "${first/\"max_tokens\": 4000/\"max_tokens\": 8000}" "$(last_request)"
+has 'the first try has the usual room' '"max_tokens": 4000' "$first"
 chat '[{"text":"CODE: wrong"},{"text":"CODE: wrong"}]'
 launch '' check --json
 same 'incomplete JSON status' 3 "$rc"
@@ -821,7 +824,7 @@ r = json.load(sys.stdin)
 assert r["thinking"] is False and r["ranked"] and not r["lines"][0]["kept"]
 ' <<< "$out"
 same 'without thinking in JSON, KEEP NONE' 0 "$?"
-chat '[{"tokens":63537}, {"tokens":63536}, {}]'
+chat '[{"tokens":61537}, {"tokens":61536}, {}]'
 launch '' check --json
 same 'over the context, read as halves' 0 "$rc"
 same 'one request per half' 3 "$(request_count)"
@@ -829,7 +832,7 @@ python3 -c '
 import json, sys
 r = json.load(sys.stdin)
 assert r["complete"] and r["parts_total"] == r["parts_read"] == 1
-assert r["prompt_tokens"] == 63537 + 63536 + 42
+assert r["prompt_tokens"] == 61537 + 61536 + 42
 a, b, c = [json.loads(line)["form"]["messages"][0]["content"] for line in open(sys.argv[1])]
 assert "### FILE .gitignore" in a and "### FILE .gitignore" in b and "### FILE .gitignore" not in c
 assert "### FILE gamma" in a and "### FILE gamma" not in b and "### FILE gamma" in c
@@ -921,6 +924,12 @@ rm "$control/delay"
 same 'a late answer is given up on' '3 PROJECT CHECK: INCOMPLETE, 0 of 1 parts read, nothing found
   not read: part 1 (time limit)' "$rc $out"
 same 'a late answer: asked once, no second try' 1 "$(request_count)"
+# The model used all its room on thinking and wrote no answer.
+chat '[{"text": ""}, {}]'
+launch '' check --diff "$box/change"
+same 'an empty answer is asked again' '0 PROJECT CHECK: 1 of 1 parts read, nothing found' "$rc $out"
+same 'the second try has more room' '4000 8000' "$(python3 -c 'import json, sys
+print(*[json.loads(line)["form"]["max_tokens"] for line in open(sys.argv[1])])' "$control/requests")"
 chat '[{}, {}, {}, {}, {"text":"CODE: {code}\nFILE: z-big\nQUOTE: rule number 100\nWHY: changed\nFILE: alpha\nQUOTE: Last line for the reader.\nWHY: in another part"}, {}, {}, {}, {"text":"KEEP: 1"}]'
 launch '' check --diff "$box/patch2" --part-tokens 2000 "$(printf '%01700d' 1)"
 same 'line number in a split file' '0 PROJECT CHECK: 4 of 4 parts read, 1 line found
