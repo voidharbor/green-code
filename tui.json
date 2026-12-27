@@ -1,8 +1,12 @@
 {
   "$schema": "https://opencode.ai/tui.json",
-  "theme": "matrix",
+  "theme": "phosphor",
   "plugin": [
     "./follow-edits.tsx",
-    "./chrome-toggle.mjs"
-  ]
+    "./chrome-toggle.mjs",
+    "./green-look.tsx"
+  ],
+  "plugin_enabled": {
+    "internal:home-tips": false
+  }
 }

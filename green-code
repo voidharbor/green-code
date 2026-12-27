@@ -74,7 +74,9 @@ the same for every other MCP server. Ctrl+T switches the effort: fast answers
 without thinking first, auto lets the model decide. Auto is what you get when
 you pick nothing.
 
-Everything else goes straight to OpenCode. See: opencode --help
+Everything else is passed straight to the engine underneath: run, --format json, -c,
+--session and --attach work as usual. Those engine commands take --help, for example:
+green-code run --help
 EOF
 }
 
@@ -236,7 +238,7 @@ refresh_config() {
 # copy_look_files [all]: without "all", only the copies that are missing or old.
 copy_look_files() {
     local name
-    for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs chrome-toggle.mjs; do
+    for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs chrome-toggle.mjs green-look.tsx look-state.mjs buddy.json phosphor.json; do
         if [[ ${1:-} == all || ! -e $settings/$name || $app_dir/$name -nt $settings/$name ]]; then
             save "$name" < "$app_dir/$name"
         fi
@@ -289,7 +291,7 @@ sign_out_old_token() {
         load_sign_in
         request "$server/gate/logout" 15 -H @auth --data ''
         case $code in
-            200 | 401) rm -f -- "$settings/token" ;;
+            200 | 401) rm -f -- "$settings/token" "$settings/user" ;;
         esac
     fi
 }
@@ -336,12 +338,13 @@ login() {
     mkdir -p -- "$settings"
     chmod 700 "$settings"
     # The old token goes first, so it can never be paired with a new server.
-    rm -f -- "$settings/token"
+    rm -f -- "$settings/token" "$settings/user"
     if [[ $(first_line "$settings/server") != "$server" ]]; then
         # The old config would send the new token to the old server.
         rm -f -- "$settings/opencode.json"
     fi
     printf '%s\n' "$server" | save server
+    printf '%s\n' "$name" | save user
     printf '%s\n' "$token" | save token
     copy_look_files all
     load_sign_in
@@ -361,7 +364,7 @@ login() {
 
 logout() {
     if ! signed_in; then
-        rm -f -- "$settings/token" "$settings/opencode.json"
+        rm -f -- "$settings/token" "$settings/user" "$settings/opencode.json"
         printf '%s\n' 'Not signed in.'
         return 0
     fi
@@ -370,7 +373,7 @@ logout() {
     if server_allowed; then
         request "$server/gate/logout" 15 -H @auth --data ''
     fi
-    rm -f -- "$settings/token" "$settings/opencode.json"
+    rm -f -- "$settings/token" "$settings/user" "$settings/opencode.json"
     case $code in
         200 | 401) printf '%s\n' 'Signed out.' ;;
         000) printf '%s\n' 'The server could not be reached. The sign-in was only removed from this computer.' ;;
@@ -516,6 +519,13 @@ launch() {
     if [[ $# -gt 0 && $1 != -* && ! -d $1 ]]; then
         exec opencode "$@"
     fi
+    # For the greeting on the start screen, so only the full screen view gets it.
+    if [[ -s $settings/user ]]; then
+        read -r GREEN_CODE_USER < "$settings/user" || true
+        export GREEN_CODE_USER
+    fi
+    # The look sets the tab title itself. Without this the engine's own name shows first.
+    export OPENCODE_DISABLE_TERMINAL_TITLE=1
     exec opencode ${auto:+"$auto"} "$@"
 }
 

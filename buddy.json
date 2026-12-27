@@ -1,0 +1,1103 @@
+{
+ "palette": {
+  ".": "#000000",
+  "G": "#28FF78",
+  "M": "#D8FFEA",
+  "S": "#ADFFCA",
+  "L": "#5FE794",
+  "U": "#13683C",
+  "R": "#FF453D",
+  "D": "#909795",
+  "P": "#081A10",
+  "E": "#10301F"
+ },
+ "big": {
+  "cols": 20,
+  "rows": 9,
+  "states": {
+   "wake": [
+    {
+     "ms": 350,
+     "rows": [
+      "   ▄▀▀██████████▄   ",
+      "   █▀          ▀█   ",
+      "   █            █   ",
+      "   █ ▄▄▄▄  ▄▄▄▄ █▄▄▄",
+      " ▄▄█            █▀██",
+      "▀▀▀█▄    ▀▀    ▄█ ██",
+      "▀▀ ▀████████████▀   ",
+      "    ▀█▀▀▀▀▀▀▀▀█▀    ",
+      "    █████  █████    "
+     ],
+     "fg": [
+      "GGGGMMGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGUUUUGGUUUUGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGUUGGGGGGGMM",
+      "MMGGGGGGGGGGGGGGGGGG",
+      "GGGGUUUUUUUUUUUUGGGG",
+      "GGGGMGGGGGGGGGGMGGGG"
+     ],
+     "bg": [
+      "....GG..............",
+      "....................",
+      "....................",
+      "....................",
+      "....................",
+      "MM..................",
+      "....................",
+      "......GGG..GGG......",
+      "...................."
+     ]
+    },
+    {
+     "ms": 180,
+     "rows": [
+      "   ▄▀▀██████████▄   ",
+      "   █▀          ▀█   ",
+      "   █            █   ",
+      "   █ ████  ████ █▄▄▄",
+      " ▄▄█            █▀██",
+      "▀▀▀█▄    ▀▀    ▄█ ██",
+      "▀▀ ▀████████████▀   ",
+      "    ▀█▀▀▀▀▀▀▀▀█▀    ",
+      "    █████  █████    "
+     ],
+     "fg": [
+      "GGGGMMGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGMMMMGGMMMMGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGMM",
+      "MMGGGGGGGGGGGGGGGGGG",
+      "GGGGUUUUUUUUUUUUGGGG",
+      "GGGGMGGGGGGGGGGMGGGG"
+     ],
+     "bg": [
+      "....GG..............",
+      "....................",
+      "....................",
+      "....................",
+      "....................",
+      "MM..................",
+      "....................",
+      "......GGG..GGG......",
+      "...................."
+     ]
+    },
+    {
+     "ms": 175,
+     "rows": [
+      "   ▄▀▀██████████▄   ",
+      "   █▀          ▀█   ",
+      "   █ ▄▄▄▄  ▄▄▄▄ █   ",
+      "   █            █▄▄▄",
+      " ▄▄█            █▀██",
+      "▀▀▀█▄    ▀▀    ▄█ ██",
+      "▀▀ ▀████████████▀   ",
+      "    ▀█▀▀▀▀▀▀▀▀█▀    ",
+      "    █████  █████    "
+     ],
+     "fg": [
+      "GGGGMMGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGMMMMGGMMMMGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGMM",
+      "MMGGGGGGGGGGGGGGGGGG",
+      "GGGGUUUUUUUUUUUUGGGG",
+      "GGGGMGGGGGGGGGGMGGGG"
+     ],
+     "bg": [
+      "....GG..............",
+      "....................",
+      "....................",
+      "....................",
+      "....................",
+      "MM..................",
+      "....................",
+      "......GGG..GGG......",
+      "...................."
+     ]
+    },
+    {
+     "ms": 240,
+     "rows": [
+      "   ▄▀▀██████████▄   ",
+      "   █▀ ▄▄    ▄▄ ▀█   ",
+      "   █ ████  ████ █   ",
+      "   █ ▀██▀  ▀██▀ █▄▄▄",
+      " ▄▄█            █▀██",
+      "▀▀▀█▄    ▀▀    ▄█ ██",
+      "▀▀ ▀████████████▀   ",
+      "    ▀█▀▀▀▀▀▀▀▀█▀    ",
+      "    █████  █████    "
+     ],
+     "fg": [
+      "GGGGMMGGGGGGGGGGGGGG",
+      "GGGGGGMMGGGGMMGGGGGG",
+      "GGGGGMMMMGGMMMMGGGGG",
+      "GGGGGMMMMGGMMMMGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGMM",
+      "MMGGGGGGGGGGGGGGGGGG",
+      "GGGGUUUUUUUUUUUUGGGG",
+      "GGGGMGGGGGGGGGGMGGGG"
+     ],
+     "bg": [
+      "....GG..............",
+      "....................",
+      "....................",
+      "....................",
+      "....................",
+      "MM..................",
+      "....................",
+      "......GGG..GGG......",
+      "...................."
+     ]
+    },
+    {
+     "ms": 240,
+     "rows": [
+      "   ▄▀▀██████████▄   ",
+      "   █▀ ▄▄    ▄▄ ▀█   ",
+      "   █ ████  ████ █ ▄▄",
+      "   █ ▀██▀  ▀██▀ █▄▀▀",
+      " ▄▄█   ▄    ▄   █▀▀▀",
+      "▀▀▀█▄   ▀▀▀▀   ▄█   ",
+      "▀▀ ▀████████████▀   ",
+      "    ▀█▀▀▀▀▀▀▀▀█▀    ",
+      "    █████  █████    "
+     ],
+     "fg": [
+      "GGGGMMGGGGGGGGGGGGGG",
+      "GGGGGGMMGGGGMMGGGGGG",
+      "GGGGGMMMMGGMMMMGGGMM",
+      "GGGGGMMMMGGMMMMGGGMM",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "MMGGGGGGGGGGGGGGGGGG",
+      "GGGGUUUUUUUUUUUUGGGG",
+      "GGGGMGGGGGGGGGGMGGGG"
+     ],
+     "bg": [
+      "....GG..............",
+      "....................",
+      "....................",
+      "..................GG",
+      "....................",
+      "MM..................",
+      "....................",
+      "......GGG..GGG......",
+      "...................."
+     ]
+    },
+    {
+     "ms": 320,
+     "rows": [
+      "   ▄▀▀██████████▄   ",
+      "   █▀ ▄▄    ▄▄ ▀█   ",
+      "   █ ████  ████ █ ██",
+      "   █ ▀██▀  ▀██▀ █▄██",
+      " ▄▄█   ▄    ▄   █▀▀▀",
+      "▀▀▀█▄   ▀▀▀▀   ▄█   ",
+      "▀▀ ▀████████████▀   ",
+      "    ▀█▀▀▀▀▀▀▀▀█▀    ",
+      "    █████  █████    "
+     ],
+     "fg": [
+      "GGGGMMGGGGGGGGGGGGGG",
+      "GGGGGGMMGGGGMMGGGGGG",
+      "GGGGGMMMMGGMMMMGGGMM",
+      "GGGGGMMMMGGMMMMGGGGG",
+      "GGGGGGGGGGGGGGGGGGGU",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "MMGGGGGGGGGGGGGGGGGG",
+      "GGGGUUUUUUUUUUUUGGGG",
+      "GGGGMGGGGGGGGGGMGGGG"
+     ],
+     "bg": [
+      "....GG..............",
+      "....................",
+      "....................",
+      "....................",
+      "....................",
+      "MM..................",
+      "....................",
+      "......GGG..GGG......",
+      "...................."
+     ]
+    }
+   ],
+   "idle": [
+    {
+     "ms": 1875,
+     "rows": [
+      "   ▄▀▀██████████▄   ",
+      "   █▀ ▄▄    ▄▄ ▀█   ",
+      "   █ ████  ████ █ ██",
+      "   █ ▀██▀  ▀██▀ █▄██",
+      " ▄▄█   ▄    ▄   █▀▀▀",
+      "▀▀▀█▄   ▀▀▀▀   ▄█   ",
+      "▀▀ ▀████████████▀   ",
+      "    ▀█▀▀▀▀▀▀▀▀█▀    ",
+      "    █████  █████    "
+     ],
+     "fg": [
+      "GGGGMMGGGGGGGGGGGGGG",
+      "GGGGGGMMGGGGMMGGGGGG",
+      "GGGGGMMMMGGMMMMGGGMM",
+      "GGGGGMMMMGGMMMMGGGGG",
+      "GGGGGGGGGGGGGGGGGGGU",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "MMGGGGGGGGGGGGGGGGGG",
+      "GGGGUUUUUUUUUUUUGGGG",
+      "GGGGMGGGGGGGGGGMGGGG"
+     ],
+     "bg": [
+      "....GG..............",
+      "....................",
+      "....................",
+      "....................",
+      "....................",
+      "MM..................",
+      "....................",
+      "......GGG..GGG......",
+      "...................."
+     ]
+    },
+    {
+     "ms": 150,
+     "rows": [
+      "   ▄▀▀██████████▄   ",
+      "   █▀          ▀█   ",
+      "   █ ▄▄▄▄  ▄▄▄▄ █ ██",
+      "   █            █▄██",
+      " ▄▄█   ▄    ▄   █▀▀▀",
+      "▀▀▀█▄   ▀▀▀▀   ▄█   ",
+      "▀▀ ▀████████████▀   ",
+      "    ▀█▀▀▀▀▀▀▀▀█▀    ",
+      "    █████  █████    "
+     ],
+     "fg": [
+      "GGGGMMGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGMMMMGGMMMMGGGMM",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGU",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "MMGGGGGGGGGGGGGGGGGG",
+      "GGGGUUUUUUUUUUUUGGGG",
+      "GGGGMGGGGGGGGGGMGGGG"
+     ],
+     "bg": [
+      "....GG..............",
+      "....................",
+      "....................",
+      "....................",
+      "....................",
+      "MM..................",
+      "....................",
+      "......GGG..GGG......",
+      "...................."
+     ]
+    },
+    {
+     "ms": 1175,
+     "rows": [
+      "   ▄▀▀██████████▄   ",
+      "   █▀ ▄▄    ▄▄ ▀█   ",
+      "   █ ████  ████ █ ██",
+      "   █ ▀██▀  ▀██▀ █▄██",
+      " ▄▄█   ▄    ▄   █▀▀▀",
+      "▀▀▀█▄   ▀▀▀▀   ▄█   ",
+      "▀▀ ▀████████████▀   ",
+      "    ▀█▀▀▀▀▀▀▀▀█▀    ",
+      "    █████  █████    "
+     ],
+     "fg": [
+      "GGGGMMGGGGGGGGGGGGGG",
+      "GGGGGGMMGGGGMMGGGGGG",
+      "GGGGGMMMMGGMMMMGGGMM",
+      "GGGGGMMMMGGMMMMGGGGG",
+      "GGGGGGGGGGGGGGGGGGGU",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "MMGGGGGGGGGGGGGGGGGG",
+      "GGGGUUUUUUUUUUUUGGGG",
+      "GGGGMGGGGGGGGGGMGGGG"
+     ],
+     "bg": [
+      "....GG..............",
+      "....................",
+      "....................",
+      "....................",
+      "....................",
+      "MM..................",
+      "....................",
+      "......GGG..GGG......",
+      "...................."
+     ]
+    },
+    {
+     "ms": 160,
+     "rows": [
+      "   ▄▀▀██████████▄   ",
+      "   █▀ ▄▄    ▄▄ ▀█   ",
+      "   █ ████  ████ █ ▄▄",
+      "   █ ▀██▀  ▀██▀ █▄▀▀",
+      " ▄▄█   ▄    ▄   █▀▀▀",
+      "▀▀▀█▄   ▀▀▀▀   ▄█   ",
+      "▀▀ ▀████████████▀   ",
+      "    ▀█▀▀▀▀▀▀▀▀█▀    ",
+      "    █████  █████    "
+     ],
+     "fg": [
+      "GGGGMMGGGGGGGGGGGGGG",
+      "GGGGGGMMGGGGMMGGGGGG",
+      "GGGGGMMMMGGMMMMGGGMM",
+      "GGGGGMMMMGGMMMMGGGMM",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "MMGGGGGGGGGGGGGGGGGG",
+      "GGGGUUUUUUUUUUUUGGGG",
+      "GGGGMGGGGGGGGGGMGGGG"
+     ],
+     "bg": [
+      "....GG..............",
+      "....................",
+      "....................",
+      "..................GG",
+      "....................",
+      "MM..................",
+      "....................",
+      "......GGG..GGG......",
+      "...................."
+     ]
+    },
+    {
+     "ms": 255,
+     "rows": [
+      "   ▄▀▀██████████▄   ",
+      "   █▀ ▄▄    ▄▄ ▀███ ",
+      "   █ ████  ████ █▀▀█",
+      "   █ ▀██▀  ▀██▀ █▄██",
+      " ▄▄█   ▄    ▄   █▀▀▀",
+      "▀▀▀█▄   ▀▀▀▀   ▄█   ",
+      "▀▀ ▀████████████▀   ",
+      "    ▀█▀▀▀▀▀▀▀▀█▀    ",
+      "    █████  █████    "
+     ],
+     "fg": [
+      "GGGGMMGGGGGGGGGGGGGG",
+      "GGGGGGMMGGGGMMGGGMMG",
+      "GGGGGMMMMGGMMMMGGMMG",
+      "GGGGGMMMMGGMMMMGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "MMGGGGGGGGGGGGGGGGGG",
+      "GGGGUUUUUUUUUUUUGGGG",
+      "GGGGMGGGGGGGGGGMGGGG"
+     ],
+     "bg": [
+      "....GG..............",
+      "....................",
+      "..................G.",
+      "....................",
+      "....................",
+      "MM..................",
+      "....................",
+      "......GGG..GGG......",
+      "...................."
+     ]
+    },
+    {
+     "ms": 175,
+     "rows": [
+      "   ▄▀▀██████████▄   ",
+      "   █▀ ▄▄    ▄▄ ▀█   ",
+      "   █ ████  ████ █ ▄▄",
+      "   █ ▀██▀  ▀██▀ █▄▀▀",
+      " ▄▄█   ▄    ▄   █▀▀▀",
+      "▀▀▀█▄   ▀▀▀▀   ▄█   ",
+      "▀▀ ▀████████████▀   ",
+      "    ▀█▀▀▀▀▀▀▀▀█▀    ",
+      "    █████  █████    "
+     ],
+     "fg": [
+      "GGGGMMGGGGGGGGGGGGGG",
+      "GGGGGGMMGGGGMMGGGGGG",
+      "GGGGGMMMMGGMMMMGGGMM",
+      "GGGGGMMMMGGMMMMGGGMM",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "MMGGGGGGGGGGGGGGGGGG",
+      "GGGGUUUUUUUUUUUUGGGG",
+      "GGGGMGGGGGGGGGGMGGGG"
+     ],
+     "bg": [
+      "....GG..............",
+      "....................",
+      "....................",
+      "..................GG",
+      "....................",
+      "MM..................",
+      "....................",
+      "......GGG..GGG......",
+      "...................."
+     ]
+    },
+    {
+     "ms": 225,
+     "rows": [
+      "   ▄▀▀██████████▄   ",
+      "   █▀ ▄▄    ▄▄ ▀███ ",
+      "   █ ████  ████ █▀▀█",
+      "   █ ▀██▀  ▀██▀ █▄██",
+      " ▄▄█   ▄    ▄   █▀▀▀",
+      "▀▀▀█▄   ▀▀▀▀   ▄█   ",
+      "▀▀ ▀████████████▀   ",
+      "    ▀█▀▀▀▀▀▀▀▀█▀    ",
+      "    █████  █████    "
+     ],
+     "fg": [
+      "GGGGMMGGGGGGGGGGGGGG",
+      "GGGGGGMMGGGGMMGGGMMG",
+      "GGGGGMMMMGGMMMMGGMMG",
+      "GGGGGMMMMGGMMMMGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "MMGGGGGGGGGGGGGGGGGG",
+      "GGGGUUUUUUUUUUUUGGGG",
+      "GGGGMGGGGGGGGGGMGGGG"
+     ],
+     "bg": [
+      "....GG..............",
+      "....................",
+      "..................G.",
+      "....................",
+      "....................",
+      "MM..................",
+      "....................",
+      "......GGG..GGG......",
+      "...................."
+     ]
+    },
+    {
+     "ms": 150,
+     "rows": [
+      "   ▄▀▀██████████▄   ",
+      "   █▀ ▄▄    ▄▄ ▀█   ",
+      "   █ ████  ████ █ ▄▄",
+      "   █ ▀██▀  ▀██▀ █▄▀▀",
+      " ▄▄█   ▄    ▄   █▀▀▀",
+      "▀▀▀█▄   ▀▀▀▀   ▄█   ",
+      "▀▀ ▀████████████▀   ",
+      "    ▀█▀▀▀▀▀▀▀▀█▀    ",
+      "    █████  █████    "
+     ],
+     "fg": [
+      "GGGGMMGGGGGGGGGGGGGG",
+      "GGGGGGMMGGGGMMGGGGGG",
+      "GGGGGMMMMGGMMMMGGGMM",
+      "GGGGGMMMMGGMMMMGGGMM",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "MMGGGGGGGGGGGGGGGGGG",
+      "GGGGUUUUUUUUUUUUGGGG",
+      "GGGGMGGGGGGGGGGMGGGG"
+     ],
+     "bg": [
+      "....GG..............",
+      "....................",
+      "....................",
+      "..................GG",
+      "....................",
+      "MM..................",
+      "....................",
+      "......GGG..GGG......",
+      "...................."
+     ]
+    },
+    {
+     "ms": 725,
+     "rows": [
+      "   ▄▀▀██████████▄   ",
+      "   █▀ ▄▄    ▄▄ ▀█   ",
+      "   █ ████  ████ █ ██",
+      "   █ ▀██▀  ▀██▀ █▄██",
+      " ▄▄█   ▄    ▄   █▀▀▀",
+      "▀▀▀█▄   ▀▀▀▀   ▄█   ",
+      "▀▀ ▀████████████▀   ",
+      "    ▀█▀▀▀▀▀▀▀▀█▀    ",
+      "    █████  █████    "
+     ],
+     "fg": [
+      "GGGGMMGGGGGGGGGGGGGG",
+      "GGGGGGMMGGGGMMGGGGGG",
+      "GGGGGMMMMGGMMMMGGGMM",
+      "GGGGGMMMMGGMMMMGGGGG",
+      "GGGGGGGGGGGGGGGGGGGU",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "MMGGGGGGGGGGGGGGGGGG",
+      "GGGGUUUUUUUUUUUUGGGG",
+      "GGGGMGGGGGGGGGGMGGGG"
+     ],
+     "bg": [
+      "....GG..............",
+      "....................",
+      "....................",
+      "....................",
+      "....................",
+      "MM..................",
+      "....................",
+      "......GGG..GGG......",
+      "...................."
+     ]
+    },
+    {
+     "ms": 150,
+     "rows": [
+      "   ▄▀▀██████████▄   ",
+      "   █▀          ▀█   ",
+      "   █ ▄▄▄▄  ▄▄▄▄ █ ██",
+      "   █            █▄██",
+      " ▄▄█   ▄    ▄   █▀▀▀",
+      "▀▀▀█▄   ▀▀▀▀   ▄█   ",
+      "▀▀ ▀████████████▀   ",
+      "    ▀█▀▀▀▀▀▀▀▀█▀    ",
+      "    █████  █████    "
+     ],
+     "fg": [
+      "GGGGMMGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGMMMMGGMMMMGGGMM",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "GGGGGGGGGGGGGGGGGGGU",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "MMGGGGGGGGGGGGGGGGGG",
+      "GGGGUUUUUUUUUUUUGGGG",
+      "GGGGMGGGGGGGGGGMGGGG"
+     ],
+     "bg": [
+      "....GG..............",
+      "....................",
+      "....................",
+      "....................",
+      "....................",
+      "MM..................",
+      "....................",
+      "......GGG..GGG......",
+      "...................."
+     ]
+    },
+    {
+     "ms": 1050,
+     "rows": [
+      "   ▄▀▀██████████▄   ",
+      "   █▀ ▄▄    ▄▄ ▀█   ",
+      "   █ ████  ████ █ ██",
+      "   █ ▀██▀  ▀██▀ █▄██",
+      " ▄▄█   ▄    ▄   █▀▀▀",
+      "▀▀▀█▄   ▀▀▀▀   ▄█   ",
+      "▀▀ ▀████████████▀   ",
+      "    ▀█▀▀▀▀▀▀▀▀█▀    ",
+      "    █████  █████    "
+     ],
+     "fg": [
+      "GGGGMMGGGGGGGGGGGGGG",
+      "GGGGGGMMGGGGMMGGGGGG",
+      "GGGGGMMMMGGMMMMGGGMM",
+      "GGGGGMMMMGGMMMMGGGGG",
+      "GGGGGGGGGGGGGGGGGGGU",
+      "GGGGGGGGGGGGGGGGGGGG",
+      "MMGGGGGGGGGGGGGGGGGG",
+      "GGGGUUUUUUUUUUUUGGGG",
+      "GGGGMGGGGGGGGGGMGGGG"
+     ],
+     "bg": [
+      "....GG..............",
+      "....................",
+      "....................",
+      "....................",
+      "....................",
+      "MM..................",
+      "....................",
+      "......GGG..GGG......",
+      "...................."
+     ]
+    }
+   ]
+  }
+ },
+ "phone": {
+  "cols": 10,
+  "rows": 5,
+  "states": {
+   "idle": [
+    {
+     "ms": 1875,
+     "rows": [
+      "  ▄▀▀▀▀▄  ",
+      "  ██  ██ █",
+      " ▄█ ▄▄ █▀▀",
+      "▀▀█▄▄▄▄█  ",
+      "  ▄█  █▄  "
+     ],
+     "fg": [
+      "GGGMGGGGGG",
+      "GGGMGGMGGM",
+      "GGGGGGGGGG",
+      "MGGGGGGGGG",
+      "GGMGGGGMGG"
+     ],
+     "bg": [
+      "..........",
+      "..........",
+      "..........",
+      "..........",
+      ".........."
+     ]
+    },
+    {
+     "ms": 150,
+     "rows": [
+      "  ▄▀▀▀▀▄  ",
+      "  ██  ██ █",
+      " ▄█ ▄▄ █▀▀",
+      "▀▀█▄▄▄▄█  ",
+      "  ▄█  █▄  "
+     ],
+     "fg": [
+      "GGGMGGGGGG",
+      "GGGUGGUGGM",
+      "GGGGGGGGGG",
+      "MGGGGGGGGG",
+      "GGMGGGGMGG"
+     ],
+     "bg": [
+      "..........",
+      "..........",
+      "..........",
+      "..........",
+      ".........."
+     ]
+    },
+    {
+     "ms": 1175,
+     "rows": [
+      "  ▄▀▀▀▀▄  ",
+      "  ██  ██ █",
+      " ▄█ ▄▄ █▀▀",
+      "▀▀█▄▄▄▄█  ",
+      "  ▄█  █▄  "
+     ],
+     "fg": [
+      "GGGMGGGGGG",
+      "GGGMGGMGGM",
+      "GGGGGGGGGG",
+      "MGGGGGGGGG",
+      "GGMGGGGMGG"
+     ],
+     "bg": [
+      "..........",
+      "..........",
+      "..........",
+      "..........",
+      ".........."
+     ]
+    },
+    {
+     "ms": 360,
+     "rows": [
+      "  ▄▀▀▀▀▄  ",
+      "  ██  ██  ",
+      " ▄█ ▄▄ █▀▀",
+      "▀▀█▄▄▄▄█ ▀",
+      "  ▄█  █▄  "
+     ],
+     "fg": [
+      "GGGMGGGGGG",
+      "GGGMGGMGGG",
+      "GGGGGGGGGG",
+      "MGGGGGGGGM",
+      "GGMGGGGMGG"
+     ],
+     "bg": [
+      "..........",
+      "..........",
+      ".........M",
+      "..........",
+      ".........."
+     ]
+    },
+    {
+     "ms": 215,
+     "rows": [
+      "  ▄▀▀▀▀▄  ",
+      "  ██  ██ █",
+      " ▄█ ▄▄ █▀▀",
+      "▀▀█▄▄▄▄█  ",
+      "  ▄█  █▄  "
+     ],
+     "fg": [
+      "GGGMGGGGGG",
+      "GGGMGGMGGM",
+      "GGGGGGGGGG",
+      "MGGGGGGGGG",
+      "GGMGGGGMGG"
+     ],
+     "bg": [
+      "..........",
+      "..........",
+      "..........",
+      "..........",
+      ".........."
+     ]
+    },
+    {
+     "ms": 290,
+     "rows": [
+      "  ▄▀▀▀▀▄  ",
+      "  ██  ██  ",
+      " ▄█ ▄▄ █▀▀",
+      "▀▀█▄▄▄▄█ ▀",
+      "  ▄█  █▄  "
+     ],
+     "fg": [
+      "GGGMGGGGGG",
+      "GGGMGGMGGG",
+      "GGGGGGGGGG",
+      "MGGGGGGGGM",
+      "GGMGGGGMGG"
+     ],
+     "bg": [
+      "..........",
+      "..........",
+      ".........M",
+      "..........",
+      ".........."
+     ]
+    },
+    {
+     "ms": 1010,
+     "rows": [
+      "  ▄▀▀▀▀▄  ",
+      "  ██  ██ █",
+      " ▄█ ▄▄ █▀▀",
+      "▀▀█▄▄▄▄█  ",
+      "  ▄█  █▄  "
+     ],
+     "fg": [
+      "GGGMGGGGGG",
+      "GGGMGGMGGM",
+      "GGGGGGGGGG",
+      "MGGGGGGGGG",
+      "GGMGGGGMGG"
+     ],
+     "bg": [
+      "..........",
+      "..........",
+      "..........",
+      "..........",
+      ".........."
+     ]
+    },
+    {
+     "ms": 150,
+     "rows": [
+      "  ▄▀▀▀▀▄  ",
+      "  ██  ██ █",
+      " ▄█ ▄▄ █▀▀",
+      "▀▀█▄▄▄▄█  ",
+      "  ▄█  █▄  "
+     ],
+     "fg": [
+      "GGGMGGGGGG",
+      "GGGUGGUGGM",
+      "GGGGGGGGGG",
+      "MGGGGGGGGG",
+      "GGMGGGGMGG"
+     ],
+     "bg": [
+      "..........",
+      "..........",
+      "..........",
+      "..........",
+      ".........."
+     ]
+    },
+    {
+     "ms": 1050,
+     "rows": [
+      "  ▄▀▀▀▀▄  ",
+      "  ██  ██ █",
+      " ▄█ ▄▄ █▀▀",
+      "▀▀█▄▄▄▄█  ",
+      "  ▄█  █▄  "
+     ],
+     "fg": [
+      "GGGMGGGGGG",
+      "GGGMGGMGGM",
+      "GGGGGGGGGG",
+      "MGGGGGGGGG",
+      "GGMGGGGMGG"
+     ],
+     "bg": [
+      "..........",
+      "..........",
+      "..........",
+      "..........",
+      ".........."
+     ]
+    }
+   ]
+  }
+ },
+ "face": {
+  "cols": 6,
+  "states": {
+   "idle": [
+    {
+     "ms": 2810,
+     "rows": [
+      "╡O▂▂O╞"
+     ],
+     "fg": [
+      "GMGGMG"
+     ],
+     "bg": [
+      "PPPPPP"
+     ]
+    },
+    {
+     "ms": 160,
+     "rows": [
+      "╡─▂▂─╞"
+     ],
+     "fg": [
+      "GMGGMG"
+     ],
+     "bg": [
+      "PPPPPP"
+     ]
+    }
+   ],
+   "thinking": [
+    {
+     "ms": 400,
+     "rows": [
+      "╡▝··▝╞"
+     ],
+     "fg": [
+      "GMGGMG"
+     ],
+     "bg": [
+      "PPPPPP"
+     ]
+    },
+    {
+     "ms": 330,
+     "rows": [
+      "╡▝  ▝╞"
+     ],
+     "fg": [
+      "GMGGMG"
+     ],
+     "bg": [
+      "PPPPPP"
+     ]
+    },
+    {
+     "ms": 330,
+     "rows": [
+      "╡▝· ▝╞"
+     ],
+     "fg": [
+      "GMGGMG"
+     ],
+     "bg": [
+      "PPPPPP"
+     ]
+    },
+    {
+     "ms": 330,
+     "rows": [
+      "╡▝··▝╞"
+     ],
+     "fg": [
+      "GMGLMG"
+     ],
+     "bg": [
+      "PPPPPP"
+     ]
+    }
+   ],
+   "writing": [
+    {
+     "ms": 175,
+     "rows": [
+      "╛>▄▁<╒"
+     ],
+     "fg": [
+      "GMGGMG"
+     ],
+     "bg": [
+      "PPPPPP"
+     ]
+    },
+    {
+     "ms": 175,
+     "rows": [
+      "╛>▂▃<╒"
+     ],
+     "fg": [
+      "GMGGMG"
+     ],
+     "bg": [
+      "PPPPPP"
+     ]
+    },
+    {
+     "ms": 175,
+     "rows": [
+      "╛>▁▄<╒"
+     ],
+     "fg": [
+      "GMGGMG"
+     ],
+     "bg": [
+      "PPPPPP"
+     ]
+    },
+    {
+     "ms": 175,
+     "rows": [
+      "╛>▃▂<╒"
+     ],
+     "fg": [
+      "GMGGMG"
+     ],
+     "bg": [
+      "PPPPPP"
+     ]
+    }
+   ],
+   "error": [
+    {
+     "ms": 800,
+     "rows": [
+      "╡X╭╮X╞"
+     ],
+     "fg": [
+      "MRRRRM"
+     ],
+     "bg": [
+      "PPPPPP"
+     ]
+    },
+    {
+     "ms": 180,
+     "rows": [
+      "╡X╭╮X╞"
+     ],
+     "fg": [
+      "RRRRRR"
+     ],
+     "bg": [
+      "PPPPPP"
+     ]
+    },
+    {
+     "ms": 180,
+     "rows": [
+      "╡X╭╮X╞"
+     ],
+     "fg": [
+      "MRRRRM"
+     ],
+     "bg": [
+      "PPPPPP"
+     ]
+    },
+    {
+     "ms": 180,
+     "rows": [
+      "╡X╭╮X╞"
+     ],
+     "fg": [
+      "RRRRRR"
+     ],
+     "bg": [
+      "PPPPPP"
+     ]
+    }
+   ],
+   "done": [
+    {
+     "ms": 1450,
+     "rows": [
+      "╙^▄▄^╜"
+     ],
+     "fg": [
+      "GMGGMG"
+     ],
+     "bg": [
+      "PPPPPP"
+     ]
+    },
+    {
+     "ms": 230,
+     "rows": [
+      "╙^▂▂^╜"
+     ],
+     "fg": [
+      "GMGGMG"
+     ],
+     "bg": [
+      "PPPPPP"
+     ]
+    },
+    {
+     "ms": 230,
+     "rows": [
+      "╙^▄▄^╜"
+     ],
+     "fg": [
+      "GMMMMG"
+     ],
+     "bg": [
+      "PPPPPP"
+     ]
+    },
+    {
+     "ms": 230,
+     "rows": [
+      "╙^▂▂^╜"
+     ],
+     "fg": [
+      "GMGGMG"
+     ],
+     "bg": [
+      "PPPPPP"
+     ]
+    }
+   ]
+  }
+ },
+ "remarks": [
+  "The cursor and I take turns blinking.",
+  "Ask away. I have nowhere else to run.",
+  "I got 42. What were we counting?",
+  "I left a little RAM for your question.",
+  "The fan has requested an easier problem.",
+  "I put some thought into waiting.",
+  "I reserved 42 bytes for small talk.",
+  "All six pins are listening.",
+  "I can hold that thought. Locally.",
+  "I got 42 again. I'll show my work."
+ ]
+}

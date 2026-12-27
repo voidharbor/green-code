@@ -33,6 +33,7 @@ ln -s "$repo/green-code" "$launcher"
 
 cat > "$box/bin/opencode" <<'EOF'
 #!/usr/bin/env bash
+echo "user: ${GREEN_CODE_USER-none}" > "${OPENCODE_RECORD:?}-user"
 {
     echo "args:$(printf ' [%s]' "$@")"
     echo "token: ${GREEN_CODE_TOKEN-none}"
@@ -171,7 +172,10 @@ has 'no server address: says how' 'green-code login https://' "$out"
 for word in help -h --help; do
     launch '' "$word"
     has "$word: usage" 'green-code login [SERVER-URL]' "$out"
-    has "$word: mentions OpenCode" 'Everything else goes straight to OpenCode' "$out"
+    has "$word: passes the rest on" 'Everything else is passed straight to the engine underneath: run, --format json, -c,
+--session and --attach work as usual. Those engine commands take --help, for example:
+green-code run --help' "$out"
+    lacks "$word: does not name OpenCode" 'OpenCode' "$out"
     has "$word: effort" 'Ctrl+T switches the effort' "$out"
     has "$word: for agents" 'green-code run --format json "TASK"' "$out"
     has "$word: hand-off note" 'starts with the line HAND-OFF' "$out"
@@ -424,10 +428,10 @@ same 'token file mode' '-rw-------' "$(mode "$settings/token")"
 same 'folder mode' 'drwx------' "$(mode "$settings")"
 same 'config' "$(config small small 65536 Big_1.5:q3-x 32768)" "$(saved_config)"
 same 'config file mode' '-rw-------' "$(mode "$settings/opencode.json")"
-for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs chrome-toggle.mjs; do
+for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs chrome-toggle.mjs green-look.tsx look-state.mjs buddy.json phosphor.json; do
     if cmp -s "$repo/$name" "$settings/$name"; then pass; else fail "$name is copied"; fi
 done
-same 'nothing else in the folder' 'chrome-toggle.mjs follow-edits.tsx latest-edit.mjs local-sampling.mjs opencode.json server token tui.json ' \
+same 'nothing else in the folder' 'buddy.json chrome-toggle.mjs follow-edits.tsx green-look.tsx latest-edit.mjs local-sampling.mjs look-state.mjs opencode.json phosphor.json server token tui.json user ' \
     "$(cd "$settings" && printf '%s ' *)"
 launch '' whoami
 same 'whoami' "0 anna on $server" "$rc $out"
@@ -465,6 +469,76 @@ launch '' whoami please
 same 'whoami with another word: status' 1 "$rc"
 launch '' run --help
 same 'run --help when signed in: goes to opencode' 'args: [run] [--auto] [--help]' "$(recorded | head -n 1)"
+
+echo 'The look, and what an agent gets'
+# Prints and fails on its own, so anything the launcher adds, drops or hides shows up.
+mkdir "$box/talking"
+cat > "$box/talking/opencode" <<'SCRIPT'
+#!/usr/bin/env bash
+"${0%/*}/../bin/opencode" "$@"
+printf '{"type":"text"}\nno line end'
+printf 'a note' >&2
+exit 7
+SCRIPT
+chmod +x "$box/talking/opencode"
+look_settings=$box/look/.config/green-code
+# look TYPED [ARG ...]: like launch, in a home of its own and with the two outputs kept apart.
+look() {
+    local typed=$1
+    shift
+    rm -f "$record" "$record-user"
+    (cd "$box/project" && printf '%s' "$typed" | in_box env HOME="$box/look" PATH="$box/talking:$box/bin:$PATH" \
+        GREEN_CODE_LOCAL_URL="$server" "$shell" "$launcher" "$@" > "$box/look-out" 2> "$box/look-err")
+    rc=$?
+    check_clean "look: $*"
+}
+seen_user() { cat "$record-user" 2>/dev/null || echo 'opencode was not started'; }
+# agent_run NAME CONFIG TUI
+agent_run() {
+    look '' run hello
+    same "$1: what opencode gets" "args: [run] [--auto] [hello]
+config: $2
+tui: $3
+kit: none" "$(recorded | grep -E '^(args|config|tui|kit):')"
+    same "$1: no name is passed on" 'user: none' "$(seen_user)"
+    same "$1: status" 7 "$rc"
+    printf '{"type":"text"}\nno line end' > "$box/expected"
+    if cmp -s "$box/expected" "$box/look-out"; then pass; else fail "$1: output, byte for byte" "$(cat "$box/look-out")"; fi
+    printf 'a note' > "$box/expected"
+    if cmp -s "$box/expected" "$box/look-err"; then pass; else fail "$1: errors, byte for byte" "$(cat "$box/look-err")"; fi
+}
+mkdir "$box/look"
+agent_run 'run, local' "$repo/opencode.json" "$repo/tui.json"
+look ''
+same 'never signed in: no name' 'user: none' "$(seen_user)"
+look "newbie
+$chosen
+" login "$server"
+same 'the sign-in name is saved' 'newbie' "$(cat "$look_settings/user")"
+look "anna
+$password
+" login
+same 'another sign-in replaces the name' 'anna' "$(cat "$look_settings/user")"
+same 'name file mode' '-rw-------' "$(mode "$look_settings/user")"
+printf 'alex\nsecond line\n' > "$look_settings/user"
+look ''
+same 'full screen: the name is passed on' 'user: alex' "$(seen_user)"
+look '' "$box/project"
+same 'full screen in a folder: the name is passed on' 'user: alex' "$(seen_user)"
+look '' session list
+same 'another command: no name' 'user: none' "$(seen_user)"
+agent_run 'run, signed in' "$look_settings/opencode.json" "$look_settings/tui.json"
+look '' logout
+if [[ -e $look_settings/user ]]; then fail 'signing out removes the name'; else pass; fi
+echo alex > "$look_settings/user"
+look '' logout
+if [[ -e $look_settings/user ]]; then fail 'signing out when not signed in removes the name'; else pass; fi
+if out=$(python3 "$repo/tests/frames.py" "$repo/buddy.json" 2>&1); then pass; else fail 'the frames in buddy.json' "$out"; fi
+if command -v node > /dev/null 2>&1; then
+    if out=$(node --test "$repo/tests/look-state.test.mjs" 2>&1); then pass; else fail 'tests/look-state.test.mjs' "$out"; fi
+else
+    echo '    skipped tests/look-state.test.mjs: node is not installed'
+fi
 
 echo 'Import from Claude Code'
 claude=$box/home/.claude

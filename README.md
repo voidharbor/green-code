@@ -1,8 +1,8 @@
-![green-code: OpenCode profile for local Ollama models](docs/banner.jpg)
+![green-code, for local Ollama models](docs/banner.jpg)
 
 # green-code
 
-A profile for [OpenCode](https://opencode.ai) that runs it on models served by Ollama on your own machine. It is OpenCode with a green theme, a panel that shows the last file the agent changed, and settings for local models.
+A coding agent for the terminal that runs on models served by Ollama on your own machine. It has a green screen with a mascot, a panel that shows the last file the agent changed, and settings for local models.
 
 It keeps its own config files, so a normal `opencode` setup on the same machine is left alone.
 
@@ -61,7 +61,7 @@ On a Mac that has never used developer tools, the line first opens Apple's windo
 5. Go to the folder you want to work in and type `green-code`.
 
 
-Type `/models` inside the screen to switch models. `green-code models` fetches the current list from the server and prints it. The server sends only the names of the models and their context sizes. The launcher checks them and writes the OpenCode config itself, so the server cannot add plugins or commands to it.
+Type `/models` inside the screen to switch models. `green-code models` fetches the current list from the server and prints it. The server sends only the names of the models and their context sizes. The launcher checks them and writes the config itself, so the server cannot add plugins or commands to it.
 
 `green-code whoami` shows who is signed in. `green-code logout` signs out and removes the sign-in from the computer. The next `green-code login` remembers the address. If you sign in again while you are signed in, the old sign-in is ended once the new one has worked.
 
@@ -73,10 +73,11 @@ It runs with `--auto` here too: the model edits files and runs commands on your 
 
 | File | What it does |
 |---|---|
-| `green-code` | The launcher. Signs in and out, points OpenCode at the right config files and starts it. |
+| `green-code` | The launcher. Signs in and out, picks the right config files and starts the program. |
 | `opencode.json` | The Ollama provider and the list of models, for the machine that runs Ollama. When you are signed in, the launcher writes another one to `~/.config/green-code` from the server's list of models. |
 | `server-url` | The address `green-code login` uses when none is given. `https://not-set.invalid` means not set. |
-| `tui.json` | The `matrix` theme and the edit panel. |
+| `tui.json` | The `phosphor` theme and the list of screen plugins. |
+| `green-look.tsx`, `look-state.mjs`, `buddy.json`, `phosphor.json` | The look: the plugin that draws it, its logic, the frames of the mascot and the theme. See "The look". |
 | `follow-edits.tsx`, `latest-edit.mjs` | The "Latest edit" panel. In a wide terminal it sits in the sidebar and shows the last diff, up to 48 lines. At 120 columns or less it is a two line strip at the bottom. |
 | `chrome-toggle.mjs`, `browser-mcp` | `/chrome`: the switch inside the screen, and the script that starts the browser tools. |
 | `claude-import.py` | `green-code import`. Needs Python 3. |
@@ -90,7 +91,7 @@ It runs with `--auto` here too: the model edits files and runs commands on your 
 
 This section and the next two are for the machine that runs the models.
 
-1. OpenCode. This was written against version 1.18.34.
+1. [OpenCode](https://opencode.ai). This was written against version 1.18.34.
 2. Ollama running on the same machine, on its default port 11434.
 3. A model in Ollama that supports tool calling.
 
@@ -123,7 +124,7 @@ On any other machine those names do not exist. To use your own:
 1. Run `ollama list` and copy the name of the model you want.
 2. In `opencode.json`, replace a key under `models` with that name and change the `model` line near the top to `ollama/<that name>`. Set `limit.context` to the context size the model really runs with.
 
-`green-code models` prints the models OpenCode can see, so you can check the edit.
+`green-code models` prints the models green-code can see, so you can check the edit.
 
 If Ollama runs on another machine, change `baseURL` in `opencode.json` to that machine's address, and set the environment variable `GREEN_CODE_LOCAL_URL` to the same address without `/v1`. The launcher checks that address before it starts.
 
@@ -133,7 +134,7 @@ If Ollama runs on another machine, change `baseURL` in `opencode.json` to that m
 green-code                       start in the current folder
 green-code ~/some/project        start in that folder
 green-code run "fix the test"    send one prompt, no full screen app
-green-code models                any other opencode command passes straight through
+green-code models                any other command goes straight to the engine underneath
 green-code import                bring in your Claude Code skills, commands and MCP servers
 green-code settings              show the settings; auto-approve is the only one
 green-code help                  list the commands
@@ -202,6 +203,16 @@ These models have no steps in between. Asked for low or high effort, they think 
 
 `green-code run --variant fast "..."` does the same for a single request.
 
+## The look
+
+The full screen view has a mascot, Buddy, a small chip with a face. On the start screen he sits next to a greeting, the model and the folder you are in. In a chat, only his face shows, at the right end of the prompt box. It changes while the model thinks or writes a file, when a step fails and when an answer is done. On a narrow screen he is drawn smaller, and on a very short one he is left out.
+
+The colours are a theme called PHOSPHOR, green on black. `/themes` picks another one.
+
+The greeting uses the name you signed in with. It is saved in `~/.config/green-code` when you sign in and removed when you sign out. If you signed in before green-code had the greeting, it has no name until you sign in again.
+
+All of this shows only in the full screen view. `green-code run` does not load it, and its output stays the same.
+
 ## The browser: /chrome
 
 Type `/chrome` inside green-code to give the model a browser. It can then open pages, read them, click and fill in forms. Type `/chrome` again to take the browser away.
@@ -235,7 +246,7 @@ It reads `~/.claude` and `~/.claude.json` and writes `~/.config/green-code/kit`.
 
 | What | How it comes over |
 |---|---|
-| Skills | OpenCode already reads `~/.claude/skills` by itself. The import adds the skills of every plugin that is switched on. |
+| Skills | green-code already reads `~/.claude/skills` by itself. The import adds the skills of every plugin that is switched on. |
 | Slash commands | Your own from `~/.claude/commands` and the plugins' commands, with the Claude-only settings taken off. |
 | MCP servers | From `~/.claude.json` and the plugins. All of them come over switched off. Turn one on inside green-code with `/mcps`. |
 
@@ -255,9 +266,9 @@ Each skill adds a line to what the model reads at the start of every chat. The r
 - It starts OpenCode with `--auto`. Anything that is not explicitly denied is approved without asking, so the model edits files and runs commands on its own. Run it in a folder you can restore, such as a git repo with your work committed.
 - `green-code settings auto-approve off` turns that off. The model then asks before it edits a file, runs a command, fetches a web page or touches a file outside the folder. Where there is no screen to ask on, such as `green-code run`, the answer is no. `green-code settings auto-approve on` brings it back, and `green-code settings` shows which it is. The choice is kept in `~/.config/green-code/auto-approve`.
 - The model can reach everything your user account can, not only the folder you start it in: other folders, other drives that are mounted (in WSL that includes the Windows drives under `/mnt`), and `.env` files. The configs allow that in every way of starting it, so an agent that is attached to `green-code serve` is not stopped by a question nobody answers. To fence it in, change the `permission` block in `opencode.json`.
-- If you are not signed in and Ollama is not running, it says `Not signed in` and stops. If the model name is not in `ollama list`, OpenCode still opens and the first message fails.
+- If you are not signed in and Ollama is not running, it says `Not signed in` and stops. If the model name is not in `ollama list`, green-code still opens and the first message fails.
 - `limit.context` has to match the context the Ollama model really runs with. If the model's is smaller, Ollama drops the oldest part of the conversation without saying so.
 - green-code stops OpenCode from updating itself (`OPENCODE_DISABLE_AUTOUPDATE=1`), because the full screen view would otherwise replace it with a newer version the first time one is out. Plain `opencode`, started without green-code, still updates itself unless you set `"autoupdate": false` in its own config, and green-code uses the same program.
-- The panel and `/chrome` use OpenCode's TUI plugin API, and an OpenCode update can break them. If the screen fails to start after an update, delete the `plugin` line from `tui.json`.
+- The look, the panel and `/chrome` are plugins, and an update of the engine underneath can break them. If the screen fails to start after an update, delete the `plugin` line from `tui.json`.
 - With `/chrome` on, the model can open any address on the internet and act on what it reads there. A page can hold text written to steer a model. Turn the browser off when you do not need it.
 - An imported command runs with `--auto` like everything else. Keep commands that send mail, spend money or price a job out of the import with the skip file.
