@@ -1,7 +1,8 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "plugin": [
-    "./local-sampling.mjs"
+    "./local-sampling.mjs",
+    "./green-helper.mjs"
   ],
   "instructions": [
     "{env:GREEN_CODE_HOME}/rules.md",

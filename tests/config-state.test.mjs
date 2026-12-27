@@ -186,7 +186,7 @@ test("effortChoices offers ultracode with its own note while a helper is ready",
     assert.equal(choices.current, "auto")
     assert.equal(
       choices.notes[2],
-      "Asks a stronger model for advice. Questions leave this computer and use your plan.",
+      "Asks Claude. Text leaves this computer and uses your plan.",
     )
   }
   assert.equal(effortChoices(withHelpers, "ultracode", true).current, "ultracode")

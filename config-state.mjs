@@ -85,7 +85,7 @@ const effortNotes = {
   auto: "The model decides how long to think",
   fast: "No thinking first, the answer starts at once",
   default: "The model's own setting",
-  ultracode: "Asks a stronger model for advice. Questions leave this computer and use your plan.",
+  ultracode: "Asks Claude. Text leaves this computer and uses your plan.",
 }
 
 export const helperEffort = "ultracode"

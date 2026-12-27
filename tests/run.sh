@@ -81,7 +81,7 @@ import json, sys
 server, default, models = sys.argv[1], sys.argv[2], sys.argv[3:]
 print(json.dumps({
     "$schema": "https://opencode.ai/config.json",
-    "plugin": ["./local-sampling.mjs"],
+    "plugin": ["./local-sampling.mjs", "./green-helper.mjs"],
     "instructions": ["{env:GREEN_CODE_HOME}/rules.md", "{env:GREEN_CODE_CHECK_RULE}"],
     "formatter": {},
     "permission": {"external_directory": "allow", "read": "allow"},
@@ -588,10 +588,11 @@ same 'folder mode' 'drwx------' "$(mode "$settings")"
 same 'config' "$(config small small 65536 Big_1.5:q3-x 32768)" "$(saved_config)"
 same 'config file mode' '-rw-------' "$(mode "$settings/opencode.json")"
 for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs chrome-toggle.mjs green-look.tsx look-state.mjs buddy.json phosphor.json \
-    green-attached.tsx attached-state.mjs agents.json green-config.tsx config-state.mjs; do
+    green-attached.tsx attached-state.mjs agents.json green-config.tsx config-state.mjs \
+    green-helper.mjs helper-state.mjs helper-watch; do
     if cmp -s "$repo/$name" "$settings/$name"; then pass; else fail "$name is copied"; fi
 done
-same 'nothing else in the folder' 'agents.json attached attached-state.mjs buddy.json chrome-toggle.mjs config-state.mjs follow-edits.tsx green-attached.tsx green-config.tsx green-look.tsx latest-edit.mjs local-sampling.mjs look-state.mjs opencode.json phosphor.json server token tui.json user ' \
+same 'nothing else in the folder' 'agents.json attached attached-state.mjs buddy.json chrome-toggle.mjs config-state.mjs follow-edits.tsx green-attached.tsx green-config.tsx green-helper.mjs green-look.tsx helper-state.mjs helper-watch latest-edit.mjs local-sampling.mjs look-state.mjs opencode.json phosphor.json server token tui.json user ' \
     "$(cd "$settings" && printf '%s ' *)"
 launch '' whoami
 same 'whoami' "0 anna on $server" "$rc $out"
@@ -1123,6 +1124,7 @@ if command -v node > /dev/null 2>&1; then
     if out=$(node --test "$repo/tests/look-state.test.mjs" 2>&1); then pass; else fail 'tests/look-state.test.mjs' "$out"; fi
     if out=$(node --test "$repo/tests/attached-state.test.mjs" 2>&1); then pass; else fail 'tests/attached-state.test.mjs' "$out"; fi
     if out=$(node --test "$repo/tests/config-state.test.mjs" 2>&1); then pass; else fail 'tests/config-state.test.mjs' "$out"; fi
+    if out=$(node --test "$repo/tests/helper-state.test.mjs" 2>&1); then pass; else fail 'tests/helper-state.test.mjs' "$out"; fi
 else
     echo '    skipped tests/look-state.test.mjs: node is not installed'
 fi

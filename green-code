@@ -227,7 +227,7 @@ make_config() {
     [[ -n $first ]] || return 1
     [[ $names == *" $default "* ]] || default=$first
     # shellcheck disable=SC2016
-    printf '{"$schema": "https://opencode.ai/config.json", "plugin": ["./local-sampling.mjs"], "instructions": ["{env:GREEN_CODE_HOME}/rules.md", "{env:GREEN_CODE_CHECK_RULE}"], "formatter": {}, "permission": {"external_directory": "allow", "read": "allow"}, "mcp": {"chrome": {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"], "enabled": false, "timeout": 120000}}, "enabled_providers": ["deepthought"], "model": "deepthought/%s", "provider": {"deepthought": {"name": "Deep Thought", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "%s/v1", "apiKey": "{file:./token}", "headers": {"X-Green-Code-Agent": "{env:GREEN_CODE_AGENT}"}}, "models": {%s}}}}\n' \
+    printf '{"$schema": "https://opencode.ai/config.json", "plugin": ["./local-sampling.mjs", "./green-helper.mjs"], "instructions": ["{env:GREEN_CODE_HOME}/rules.md", "{env:GREEN_CODE_CHECK_RULE}"], "formatter": {}, "permission": {"external_directory": "allow", "read": "allow"}, "mcp": {"chrome": {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"], "enabled": false, "timeout": 120000}}, "enabled_providers": ["deepthought"], "model": "deepthought/%s", "provider": {"deepthought": {"name": "Deep Thought", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "%s/v1", "apiKey": "{file:./token}", "headers": {"X-Green-Code-Agent": "{env:GREEN_CODE_AGENT}"}}, "models": {%s}}}}\n' \
         "$default" "$server" "$models"
 }
 
@@ -248,7 +248,8 @@ refresh_config() {
 copy_look_files() {
     local name
     for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs chrome-toggle.mjs green-look.tsx look-state.mjs buddy.json phosphor.json \
-        green-attached.tsx attached-state.mjs agents.json green-config.tsx config-state.mjs; do
+        green-attached.tsx attached-state.mjs agents.json green-config.tsx config-state.mjs \
+        green-helper.mjs helper-state.mjs helper-watch; do
         # An update caught half way must not stop a start. The screen copes without a look file.
         [[ -r $app_dir/$name ]] || continue
         if [[ ${1:-} == all || ! -e $settings/$name || $app_dir/$name -nt $settings/$name ]]; then
