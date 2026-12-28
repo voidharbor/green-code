@@ -212,10 +212,12 @@ make_config() {
     local default_form="^default ($name)$" model_form="^($name) ([0-9]{1,9})$"
     local line model context entry count=0 default='' first='' names=' ' models=''
     # "output" is the most tokens one answer may hold, thinking included. An answer that
-    # reaches it is cut off, and the engine ends the turn as if it were finished. With
-    # "input" the engine starts to shorten a chat $reserve tokens before the window is
-    # full. Without it the engine holds the whole answer limit back instead.
-    local output=16384 reserve=8192
+    # reaches it is cut off, and the engine ends the turn as if it were finished. So it is
+    # the most the engine ever asks for, and what really ends a long answer is the room
+    # left in the model's window. With "input" the engine starts to shorten a chat
+    # $reserve tokens before the window is full. Without it the engine holds the whole
+    # answer limit back instead.
+    local output=32000 reserve=8192
     # 50 lines of the longest names and numbers fit in 4096 bytes. The byte check is
     # needed because A-Z can match accented letters, and because read drops zero bytes.
     [[ $(wc -c < "$work/reply") -le 4096 ]] || return 1

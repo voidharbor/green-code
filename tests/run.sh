@@ -104,7 +104,7 @@ print(json.dumps({
         "options": {"baseURL": server + "/v1", "apiKey": "{file:./token}",
                     "headers": {"X-Green-Code-Agent": "{env:GREEN_CODE_AGENT}"}},
         "models": {name: {"name": name, "tool_call": True, "reasoning": True, "temperature": True,
-                          "limit": {"context": int(context), "input": int(context), "output": 16384},
+                          "limit": {"context": int(context), "input": int(context), "output": 32000},
                           "variants": {"auto": {}, "fast": {"reasoningEffort": "none"}, "ultracode": {}}}
                    for name, context in zip(models[::2], models[1::2])},
     }},
