@@ -243,6 +243,123 @@ export function hintLine(left, right, room, measure = (text) => [...text].length
   return { left: start, right: end }
 }
 
+// ---- The status line: one row of facts about the chat under the typing area ----
+
+// A short answer says little about the speed. The engine stamps the first and the last word a
+// few tenths of a second off, more so in a chat's first answer, and over one second of writing
+// that is a third of the figure.
+const realAnswer = 100
+const realSeconds = 3
+
+const written = (message) => (message.tokens?.output ?? 0) + (message.tokens?.reasoning ?? 0)
+
+// How fast the model wrote, in tokens a second: its newest answer that took three seconds or
+// more to write, thinking included, over the time from its first word to its last. The engine
+// stamps each run of thoughts and of words with its start and its end, and a call of a tool is
+// written by the time the tool starts to run. Waiting for the first word and the run of a tool
+// are not writing. Checked against a stand-in that streams at a known rate: within one in a
+// hundred for four and for ten seconds of writing.
+export function speedOf(messages, parts) {
+  for (let at = messages.length - 1; at >= 0; at--) {
+    const message = messages[at]
+    if (message.role !== "assistant" || written(message) < realAnswer) continue
+    let start = Infinity
+    let end = -Infinity
+    let tool = Infinity
+    for (const part of parts(message.id) ?? []) {
+      if (part.type === "text" || part.type === "reasoning") {
+        if (typeof part.time?.start === "number") start = Math.min(start, part.time.start)
+        if (typeof part.time?.end === "number") end = Math.max(end, part.time.end)
+      } else if (part.type === "tool" && typeof part.state?.time?.start === "number") {
+        tool = Math.min(tool, part.state.time.start)
+      }
+    }
+    if (tool !== Infinity) end = Math.max(end, tool)
+    const seconds = (end - start) / 1000
+    // An answer still on its way has no end yet, and the one before it still counts.
+    if (seconds >= realSeconds) return written(message) / seconds
+  }
+}
+
+// Every token the model wrote in this chat, thinking included.
+export function writtenOf(messages) {
+  let sum = 0
+  for (const message of messages) if (message.role === "assistant") sum += written(message)
+  return sum
+}
+
+// How full the model's window is, in whole hundredths: what the newest answer was given and
+// wrote, against the window of the model that gave it. `windowOf` answers a model's window.
+export function windowShare(messages, windowOf) {
+  for (let at = messages.length - 1; at >= 0; at--) {
+    const message = messages[at]
+    if (message.role !== "assistant" || !(message.tokens?.output > 0)) continue
+    const { input = 0, output = 0, reasoning = 0, cache } = message.tokens
+    const window = windowOf(message.providerID, message.modelID)
+    if (!(window > 0)) return
+    return Math.round(((input + output + reasoning + (cache?.read ?? 0) + (cache?.write ?? 0)) / window) * 100)
+  }
+}
+
+// 950, 3.2K, 128K, 1.2M: a count in at most four signs.
+export function shortCount(count) {
+  if (count < 1000) return String(Math.round(count))
+  const [size, unit] = count < 999500 ? [count / 1000, "K"] : [count / 1000000, "M"]
+  return (size < 99.95 ? size.toFixed(1).replace(/\.0$/, "") : String(Math.round(size))) + unit
+}
+
+export function clockText(date) {
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
+}
+
+// What "git status --porcelain" prints is one line for each file that differs.
+export const gitDirty = (porcelain) => porcelain.trim() !== ""
+
+// With the status line under it, the row of the keys would say two things a second time: the
+// folder, which the engine shows there when it has nothing else to say, and how full the window
+// is, which it shows in the place of the key for the agents. Both go, and that key comes back,
+// in the words it was last seen with.
+export function withoutDoubles(left, right, agents) {
+  const folder = /^[~/]\S*$/
+  const window = /^\d[\d.,]*[KM]? \(\d+%\)$/
+  const kept = right.filter((text) => !window.test(text.trim()))
+  const back = agents && kept.length < right.length && !kept.some((text) => text.endsWith(" agents")) ? [agents] : []
+  return { left: left.filter((text) => !folder.test(text.trim())), right: [...back, ...kept] }
+}
+
+// The row, left to right: what the request is doing, how full the window is, the speed, the
+// tokens written, the branch, the time, the folder. Agent, model and effort are not in it: the
+// row above has them. Each part is a list of [text, tone] pairs, and the tones are "bright",
+// "plain" and "muted". What does not fit goes in this order: the folder, the time, the branch,
+// the tokens written, the speed. The window and the activity stay, and the activity is cut.
+export function statusLine(facts, room, measure = (text) => [...text].length) {
+  const { activity, share, speed, tokens, branch, dirty, time, folder } = facts
+  const parts = []
+  if (activity) parts.push({ key: "activity", text: [[activity, "bright"]] })
+  if (share !== undefined) parts.push({ key: "window", text: [["ctx ", "muted"], [`${share}%`, "plain"]] })
+  if (speed !== undefined) parts.push({ key: "speed", text: [[String(Math.round(speed)), "plain"], [" tok/s", "muted"]] })
+  if (tokens > 0) parts.push({ key: "tokens", text: [[shortCount(tokens), "plain"], [" out", "muted"]] })
+  if (branch) parts.push({ key: "branch", text: [[branch, "plain"], ...(dirty === undefined ? [] : [[dirty ? " ●" : " ✓", dirty ? "bright" : "muted"]])] })
+  if (time) parts.push({ key: "time", text: [[time, "muted"]] })
+  if (folder) parts.push({ key: "folder", text: [[folder, "muted"]] })
+  const wide = (part) => part.text.reduce((sum, [text]) => sum + measure(text), 0)
+  const all = () => parts.reduce((sum, part) => sum + wide(part), 0) + 3 * Math.max(0, parts.length - 1)
+  for (const key of ["folder", "time", "branch", "tokens", "speed"]) {
+    if (all() <= room) break
+    const at = parts.findIndex((part) => part.key === key)
+    if (at >= 0) parts.splice(at, 1)
+  }
+  const first = parts[0]
+  if (all() > room && first?.key === "activity") {
+    const letters = [...first.text[0][0]]
+    const rest = all() - wide(first)
+    while (letters.length > 1 && measure(letters.join("")) + 1 + rest > room) letters.pop()
+    first.text = [[letters.join("").trimEnd() + "…", "bright"]]
+  }
+  return parts
+}
+
+
 // The signal on the cable while the model works: a few cells that run to its end and start
 // again from the left. `skip` says how many of them are still off the cable at its start.
 export function signalAt(step, width, size = 5) {
@@ -368,8 +485,9 @@ export function activityOf({ busy, messages, parts, now, before }) {
     if (running) return doing("command", running.state.time?.start, running.id, toolTitle(running))
     const pending = list.findLast((part) => part.state?.status === "pending")
     if (pending) return doing("preparing", undefined, pending.id, toolTitle(pending))
-    // The last words end a moment before the chat is idle. Nothing is waited for then.
-    if (last.type !== "tool") return words()
+    // The last words end a moment before the chat is idle. Nothing is waited for then, and
+    // once the answer is closed nothing is written either, however long the engine tidies up.
+    if (last.type !== "tool") return answer.time.completed ? undefined : words()
     return doing("between", lastEnd(list), answer.id)
   } catch {
     // The line is decoration too: a shape a newer version changed must not take the screen down.

@@ -50,6 +50,10 @@ class Model:
     def __init__(self):
         self.go = threading.Event()
         self.asked = threading.Event()
+        # More than none: the answer is that many words, a hundred a second, and says so in its count.
+        self.words = 0
+        # How fast the last such answer really went out, in words a second.
+        self.rate = 0
         model = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -65,12 +69,22 @@ class Model:
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.end_headers()
-                for delta, finish in (({"role": "assistant", "content": "STUB DONE"}, None), ({}, "stop")):
+                words = model.words if body.get("tools") else 0
+                pieces = [({"role": "assistant", "content": "word "}, None)] * words or [({"role": "assistant", "content": "STUB DONE"}, None)]
+                usage = {"prompt_tokens": 5000, "completion_tokens": words, "total_tokens": 5000 + words} if words else \
+                    {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12}
+                began = time.monotonic()
+                for delta, finish in (*pieces, ({}, "stop")):
+                    if finish and words:
+                        model.rate = words / (time.monotonic() - began)
                     self.wfile.write(b"data: " + json.dumps({
                         "id": "x", "object": "chat.completion.chunk", "created": 1, "model": body["model"],
                         "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
-                        "usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12},
+                        "usage": usage,
                     }).encode() + b"\n\n")
+                    if words:
+                        self.wfile.flush()
+                        time.sleep(0.01)
                 self.wfile.write(b"data: [DONE]\n\n")
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -475,6 +489,94 @@ def pick(folder, env):
         screen.stop()
 
 
+def status(folder, env, model):
+    """The status line under the typing area: what the request does, the window, the speed, git, the time."""
+    project = folder / "project"
+    branch = subprocess.run(["git", "-C", str(project), "symbolic-ref", "--short", "HEAD"], capture_output=True, text=True,
+                            stdin=subprocess.DEVNULL).stdout.strip()
+    clock = r"\d\d:\d\d"
+    mark = project / "changed-by-the-check"
+    mark.unlink(missing_ok=True)
+    model.go.clear()
+    model.asked.clear()
+    model.words = 400
+    screen = Screen(folder, env, {})
+    try:
+        screen.wait_for(CABLE)
+        check("status: the start screen has the branch, clean, and the time", screen.wait_for(f"{branch} ✓", 15), screen.shown())
+        row = screen.row_with(f"{branch} ✓")
+        check("status: and nothing about a chat or the folder", re.fullmatch(rf" *{re.escape(branch)} ✓ · {clock}", row), row)
+        keys = screen.row_with("commands")
+        check("status: it is right under the keys, and starts where they start",
+              len(row) - len(row.lstrip()) == keys.index("tab agents") and screen.shown().index(keys) < screen.shown().index(row), screen.shown())
+
+        screen.type("count for me")
+        press(screen, "enter")
+        check("status: a request that waits says so", model.asked.wait(30) and screen.wait_for("waiting for the model", 15), screen.shown())
+        check("status: and for how long", screen.wait_for("waiting for the model · ", 10)
+              and re.search(r"waiting for the model · \d+ s · ", screen.shown()), screen.shown())
+        model.go.set()
+        check("status: after the answer the row has the window, the speed and the tokens", screen.wait_for("tok/s", 30), screen.shown())
+        time.sleep(1)
+        row = screen.row_with("tok/s")
+        found = re.fullmatch(rf" *ctx (\d+)% · (\d+) tok/s · 400 out · {re.escape(branch)} [✓●] · {clock} · project", row)
+        check("status: in their order, with the branch, the time and the folder", found, row)
+        # 5,400 tokens of a 65,536 window.
+        check("status: the window share is the answer's tokens against the model's window", found and found.group(1) == "8", row)
+        # Four seconds of words at the stand-in's own pace, which it measured itself.
+        check("status: the speed is what the stand-in sent, within a tenth",
+              found and model.rate and abs(int(found.group(2)) - model.rate) <= model.rate / 10, f"{row.strip()} against {model.rate:.1f}")
+        keys = screen.row_with("commands")
+        check("status: the keys above it do not repeat the window or the folder", "%" not in keys and "/" not in keys.replace("ctrl+p", ""), keys)
+        check("status: and the key for the agents is back", re.search(r"tab agents +ctrl\+p commands", keys), keys)
+        check("status: nothing is waited for any more", "waiting for the model" not in screen.shown() and "writing" not in row, screen.shown())
+
+        mark.write_text("x")
+        check("status: a changed file marks the branch", screen.wait_for(f"{branch} ●", 20), screen.shown())
+    finally:
+        mark.unlink(missing_ok=True)
+        model.words = 0
+        model.go.set()
+        screen.stop()
+
+    screen = Screen(folder, env, {"green_code_status": False})
+    try:
+        screen.wait_for(CABLE)
+        time.sleep(4)
+        check("status, switched off: no row", not re.search(rf"[✓●] · {clock}", screen.shown()), screen.shown())
+    finally:
+        screen.stop()
+
+    screen = Screen(folder, env, {"green_code_typing": "stock"})
+    try:
+        screen.wait_for("Ask anything")
+        check("status, classic: the row is under the engine's box", screen.wait_for(f"{branch} ✓", 15)
+              and screen.shown().index("commands") < screen.shown().index(f"{branch} ✓"), screen.shown())
+    finally:
+        screen.stop()
+
+    model.go.clear()
+    model.asked.clear()
+    screen = Screen(folder, env, {}, rows=28, columns=46)
+    try:
+        screen.wait_for(CABLE)
+        screen.wait_for(f"{branch} ✓", 15)
+        screen.type("again")
+        press(screen, "enter")
+        model.asked.wait(30)
+        counted = r"waiting for the model · \d+ s"
+        end = time.monotonic() + 15
+        while time.monotonic() < end and not re.search(counted, screen.shown()):
+            time.sleep(0.3)
+        row = screen.row_with("waiting for the model")
+        check("status, narrow: what the request does stays whole", re.search(counted, row), row)
+        check("status, narrow: the folder gives way first", "project" not in row and branch in row, row)
+        check("status, narrow: the row stays inside the screen", len(row) <= 46, row)
+    finally:
+        model.go.set()
+        screen.stop()
+
+
 def engine_version():
     if not shutil.which("opencode"):
         return ""
@@ -521,6 +623,7 @@ def main():
         for part, call in {
             "cable": lambda: cable(folder, env, model), "classic": lambda: classic(folder, env), "no_face": lambda: no_face(folder, env),
             "tight": lambda: tight(folder, env), "menu": lambda: menu(folder, env), "pick": lambda: pick(folder, env),
+            "status": lambda: status(folder, env, model),
         }.items():
             if not only or part in only:
                 call()

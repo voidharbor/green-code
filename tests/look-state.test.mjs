@@ -2,32 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import {
-  activityOf,
-  activityText,
-  brainRows,
-  brainWidth,
-  engineThemes,
-  lookFor,
-  looks,
-  mascotFor,
-  ownGoodbye,
-  faceState,
-  frameAt,
-  greeting,
-  hintLine,
-  hintParts,
-  layout,
-  plainPlaceholder,
-  remarkAt,
-  runs,
-  shortPath,
-  signalAt,
-  statusParts,
-  themeChoices,
-  themeFor,
-  themeTitle,
-  totalMs,
-  WRITE_TOOLS,
+  activityOf, activityText, brainRows, brainWidth, clockText, engineThemes, faceState, frameAt, gitDirty, greeting, hintLine, hintParts, layout, lookFor, looks, mascotFor, ownGoodbye, plainPlaceholder, remarkAt, runs, shortCount, shortPath, signalAt, speedOf, statusLine, statusParts, themeChoices, themeFor, themeTitle, totalMs, windowShare, withoutDoubles, WRITE_TOOLS, writtenOf,
 } from "../look-state.mjs"
 
 const buddy = JSON.parse(readFileSync(new URL("../buddy.json", import.meta.url), "utf8"))
@@ -586,6 +561,12 @@ test("activityOf does not wait for the model once the last words of an answer ar
   assert.deepEqual(phaseOf([stepStart, said(3000, 4000), { ...stepFinish, reason: "stop" }]), ["writing", 3000, undefined])
 })
 
+test("activityOf says nothing once the answer is closed, however long the engine stays busy", () => {
+  const closed = [question, reply("a1", 1100, 4100)]
+  assert.equal(doing(closed, { a1: [stepStart, said(3000, 4000), { ...stepFinish, reason: "stop" }] }), undefined)
+  assert.equal(doing(closed, { a1: [stepStart, thought(2000, 3000)] }), undefined)
+})
+
 test("activityOf names the tool that runs, also while the text in front of it is still open", () => {
   assert.deepEqual(phaseOf([stepStart, said(3000), call("running", { start: 4000 })]), ["command", 4000, "bash"])
   assert.deepEqual(phaseOf([call("running", { start: 4000 }), said(3000, 5000)]), ["command", 4000, "bash"])
@@ -674,4 +655,123 @@ test("activityText shows the time from two seconds on, and minutes from sixty", 
   // The clock was set back, or there is no time at all.
   assert.equal(after(-5000), "thinking")
   assert.equal(activityText({ phase: "thinking" }, 5000), "thinking")
+})
+
+// ---- The status line ----
+
+const answer = (id, output, reasoning = 0, input = 5000) => ({
+  id, role: "assistant", providerID: "home", modelID: "big", tokens: { input, output, reasoning, cache: { read: 0, write: 0 } },
+})
+const partsOf = (table) => (id) => table[id] ?? []
+
+test("the speed is the tokens written over the time from the first word to the last", () => {
+  const parts = partsOf({
+    a: [{ type: "step-start" }, { type: "reasoning", time: { start: 1000, end: 2000 } }, { type: "text", time: { start: 2000, end: 5000 } }, { type: "step-finish" }],
+  })
+  // 300 words and 100 tokens of thinking in four seconds.
+  assert.equal(speedOf([{ id: "u", role: "user" }, answer("a", 300, 100)], parts), 100)
+})
+
+test("waiting for the first word and the run of a tool are not writing", () => {
+  const parts = partsOf({
+    a: [
+      { type: "text", time: { start: 10000, end: 12000 } },
+      // The call is written when the tool starts. Its run of a minute does not count.
+      { type: "tool", state: { status: "completed", time: { start: 13000, end: 73000 } } },
+      { type: "tool", state: { status: "completed", time: { start: 73000, end: 74000 } } },
+    ],
+  })
+  assert.equal(speedOf([answer("a", 300)], parts), 100)
+})
+
+test("a short answer says nothing about the speed, so the one before it counts", () => {
+  const parts = partsOf({
+    long: [{ type: "text", time: { start: 0, end: 4000 } }],
+    few: [{ type: "text", time: { start: 5000, end: 9000 } }],
+    quick: [{ type: "text", time: { start: 9000, end: 11999 } }],
+  })
+  // Fewer than a hundred tokens, or less than three seconds of writing.
+  assert.equal(speedOf([answer("long", 400), answer("few", 99), answer("quick", 600)], parts), 100)
+  assert.equal(speedOf([answer("few", 99)], parts), undefined)
+  assert.equal(speedOf([answer("quick", 600)], parts), undefined)
+})
+
+test("an answer on its way has no speed yet", () => {
+  const parts = partsOf({ now: [{ type: "text", time: { start: 9000 } }], before: [{ type: "text", time: { start: 0, end: 3000 } }] })
+  assert.equal(speedOf([answer("before", 450), answer("now", 400)], parts), 150)
+  assert.equal(speedOf([answer("now", 400)], parts), undefined)
+  assert.equal(speedOf([], parts), undefined)
+  assert.equal(speedOf([answer("gone", 400)], () => undefined), undefined)
+})
+
+test("the tokens written are those of every answer, thinking included", () => {
+  assert.equal(writtenOf([{ role: "user" }, answer("a", 300, 100), answer("b", 20), { role: "assistant" }]), 420)
+  assert.equal(writtenOf([]), 0)
+})
+
+test("the window share is what the newest answer held against its model's window", () => {
+  const window = (provider, model) => (provider === "home" && model === "big" ? 65536 : undefined)
+  // 5,000 given and 150 written of 65,536.
+  assert.equal(windowShare([answer("a", 3000, 0, 40000), answer("b", 100, 50, 5000)], window), 8)
+  assert.equal(windowShare([answer("a", 100, 0, 5000), { role: "assistant", tokens: { output: 0 } }], window), 8)
+  assert.equal(windowShare([{ ...answer("a", 100), modelID: "other" }], window), undefined)
+  assert.equal(windowShare([{ role: "user" }], window), undefined)
+})
+
+test("a count takes at most four signs", () => {
+  assert.deepEqual([0, 950, 1000, 3200, 12345, 99960, 128000, 999600, 1200000].map(shortCount),
+    ["0", "950", "1K", "3.2K", "12.3K", "100K", "128K", "1M", "1.2M"])
+})
+
+test("the time is hours and minutes with two digits each", () => {
+  assert.equal(clockText(new Date(2026, 0, 2, 7, 5)), "07:05")
+  assert.equal(clockText(new Date(2026, 0, 2, 17, 35)), "17:35")
+})
+
+test("a folder with any changed file is dirty", () => {
+  assert.equal(gitDirty(""), false)
+  assert.equal(gitDirty("\n"), false)
+  assert.equal(gitDirty(" M file\n?? new\n"), true)
+})
+
+const shownLine = (facts, room) => statusLine(facts, room).map((part) => part.text.map(([text]) => text).join("")).join(" · ")
+const everything = { activity: "thinking · 12 s", share: 12, speed: 114.4, tokens: 3200, branch: "main", dirty: false, time: "17:35", folder: "proj" }
+
+test("the row names its parts in one order", () => {
+  assert.equal(shownLine(everything, 200), "thinking · 12 s · ctx 12% · 114 tok/s · 3.2K out · main ✓ · 17:35 · proj")
+  assert.equal(shownLine({ ...everything, activity: "", dirty: true }, 200), "ctx 12% · 114 tok/s · 3.2K out · main ● · 17:35 · proj")
+})
+
+test("what the chat does not have is left out", () => {
+  assert.equal(shownLine({ branch: "main", time: "17:35" }, 200), "main · 17:35")
+  assert.equal(shownLine({ share: 0, tokens: 0, time: "17:35" }, 200), "ctx 0% · 17:35")
+  assert.equal(shownLine({}, 200), "")
+})
+
+test("on a narrow row the parts go in a set order, and the activity is the last to be cut", () => {
+  assert.equal(shownLine(everything, 60), "thinking · 12 s · ctx 12% · 114 tok/s · 3.2K out · main ✓")
+  assert.equal(shownLine(everything, 50), "thinking · 12 s · ctx 12% · 114 tok/s · 3.2K out")
+  assert.equal(shownLine(everything, 40), "thinking · 12 s · ctx 12% · 114 tok/s")
+  assert.equal(shownLine(everything, 30), "thinking · 12 s · ctx 12%")
+  assert.equal(shownLine(everything, 20), "thinking… · ctx 12%")
+  for (const room of [60, 50, 40, 30, 20]) assert.ok([...shownLine(everything, room)].length <= room, String(room))
+})
+
+test("the parts carry their tones for the drawing", () => {
+  const parts = statusLine(everything, 200)
+  assert.deepEqual(parts.map((part) => part.key), ["activity", "window", "speed", "tokens", "branch", "time", "folder"])
+  assert.deepEqual(parts[0].text, [["thinking · 12 s", "bright"]])
+  assert.deepEqual(parts[1].text, [["ctx ", "muted"], ["12%", "plain"]])
+  assert.deepEqual(statusLine({ branch: "main", dirty: true }, 200)[0].text, [["main", "plain"], [" ●", "bright"]])
+})
+
+test("with the status line, the row of the keys does not repeat the folder or the window", () => {
+  assert.deepEqual(withoutDoubles(["/home/someone/proj"], ["5.3K (8%)", "ctrl+p commands"], "tab agents"),
+    { left: [], right: ["tab agents", "ctrl+p commands"] })
+  assert.deepEqual(withoutDoubles(["~/proj:main"], ["128K (100%)", "ctrl+p commands"], undefined), { left: [], right: ["ctrl+p commands"] })
+  // What the engine says while it works stays, and so does a key that is already there.
+  assert.deepEqual(withoutDoubles(["esc interrupt"], ["tab agents", "ctrl+p commands"], "tab agents"),
+    { left: ["esc interrupt"], right: ["tab agents", "ctrl+p commands"] })
+  assert.deepEqual(withoutDoubles(["retrying in 3s"], ["$0.02", "ctrl+p commands"], "tab agents"),
+    { left: ["retrying in 3s"], right: ["$0.02", "ctrl+p commands"] })
 })

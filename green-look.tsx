@@ -1,13 +1,14 @@
 /** @jsxImportSource @opentui/solid */
+import { execFile } from "node:child_process"
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { homedir } from "node:os"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { TuiPluginApi, TuiPluginModule } from "@opencode-ai/plugin/tui"
 import { RGBA, StyledText, type TextRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createRoot, createSignal, For, Index, onCleanup, onMount, Show, untrack } from "solid-js"
-import { activityOf, activityText, brainRows, brainWidth, engineThemes, faceState, frameAt, greeting, hintLine, layout, lookFor, looks, mascotFor, ownGoodbye, plainPlaceholder, remarkAt, runs, shortPath, signalAt, statusParts, themeChoices, themeFor, totalMs } from "./look-state.mjs"
+import { activityOf, activityText, brainRows, brainWidth, clockText, engineThemes, faceState, frameAt, gitDirty, greeting, hintLine, layout, lookFor, looks, mascotFor, ownGoodbye, plainPlaceholder, remarkAt, runs, shortPath, signalAt, speedOf, statusLine, statusParts, themeChoices, themeFor, totalMs, windowShare, withoutDoubles, writtenOf } from "./look-state.mjs"
 
 type Frame = { ms: number; rows: string[]; fg: string[]; bg: string[] }
 type Art = {
@@ -760,6 +761,8 @@ function Cable(props: { api: TuiPluginApi; art?: Art; host: any; onModel?: (mode
   // The command line mode names no model, so the last one seen stays.
   let known: { model?: string; provider?: string } = {}
   let misses = 0
+  // The words of the key for the agents, which the engine swaps for the window share in a chat.
+  let agentsKey: string | undefined
   let timer: ReturnType<typeof setTimeout>
   const checkSoon = () => {
     clearTimeout(timer)
@@ -777,6 +780,7 @@ function Cable(props: { api: TuiPluginApi; art?: Art; host: any; onModel?: (mode
     misses = 0
     strip(parts, api.theme.selected)
     const read = readBox(parts)
+    agentsKey = read.right.find((text) => text.endsWith(" agents")) ?? agentsKey
     const { model, provider } = read.status
     const offer = offers().find((entry) => entry.name === model && (!provider || entry.providerName === provider))
     if (offer) props.onModel?.({ name: offer.name, provider: remoteName(offer.providerID, offer.providerName) })
@@ -845,7 +849,10 @@ function Cable(props: { api: TuiPluginApi; art?: Art; host: any; onModel?: (mode
     return [lit, lit, body, body, bright].slice(signal().skip, signal().skip + signal().cells)
   }
   const sides = () => (narrow() ? { left: 0, right: 1 } : { left: indent() - 1, right: 2 })
-  const hints = createMemo(() => hintLine(seen().left, seen().right, width() - sides().left - sides().right, cells))
+  const hints = createMemo(() => {
+    const shown = api.kv.get(statusKey, true) !== false ? withoutDoubles(seen().left, seen().right, agentsKey) : seen()
+    return hintLine(shown.left, shown.right, width() - sides().left - sides().right, cells)
+  })
 
   return (
     <box ref={frame} width="100%" flexShrink={0} flexDirection="column">
@@ -923,7 +930,104 @@ function Cable(props: { api: TuiPluginApi; art?: Art; host: any; onModel?: (mode
         <Keys api={api} parts={hints().left} color={ink().lit} />
         <Keys api={api} parts={hints().right} color={ink().lit} />
       </box>
+      <StatusLine api={api} sessionID={() => props.host.session_id} left={sides().left + 1} busy={chat.busy}
+        room={() => width() - sides().left - 1 - sides().right} />
     </box>
+  )
+}
+
+// ---- The status line ----
+
+const statusKey = "green_code_status"
+const gitEveryMs = 10000
+
+// Whether the folder has changes git knows of. Asked without holding the screen up: never before
+// the first drawing, then at most every ten seconds and once after each answer.
+function gitState(api: TuiPluginApi, busy: () => boolean) {
+  const [dirty, setDirty] = createSignal<boolean>()
+  let asking = false
+  const ask = () => {
+    if (asking || !api.state.vcs?.branch) return
+    asking = true
+    execFile("git", ["status", "--porcelain"], { cwd: folder(api), timeout: 5000 }, (error, out) => {
+      asking = false
+      if (!error) setDirty(gitDirty(String(out)))
+    })
+  }
+  const first = setTimeout(ask, 2000)
+  const beat = setInterval(ask, gitEveryMs)
+  let was = false
+  createEffect(() => {
+    const now = busy()
+    if (was && !now) ask()
+    was = now
+  })
+  onCleanup(() => {
+    clearTimeout(first)
+    clearInterval(beat)
+  })
+  return dirty
+}
+
+// One row under the typing area, like the status line of other coding tools: what the request
+// is doing, how full the window is, how fast the model wrote, what it wrote in this chat, the
+// branch, the time and the folder. The row above already names the agent, the model and the
+// effort. `room` is the width the row has, `left` where it starts.
+function StatusLine(props: { api: TuiPluginApi; sessionID: () => string | undefined; left: number; room?: () => number; busy: () => boolean }) {
+  const api = props.api
+  const theme = () => api.theme.current
+  const size = useTerminalDimensions()
+  // Beside the program's own box nobody says how wide the row is, so it measures itself.
+  let row: any
+  const [own, setOwn] = createSignal(0)
+  const measure = setInterval(() => {
+    if (row && !row.isDestroyed && row.width !== own()) setOwn(row.width)
+  }, 1000)
+  onCleanup(() => clearInterval(measure))
+  const room = () => props.room?.() ?? (own() || size().width - 4) - props.left
+  const activity = chatActivity(api, props.sessionID)
+  const dirty = gitState(api, props.busy)
+  const [clock, setClock] = createSignal(clockText(new Date()))
+  const tick = setInterval(() => setClock(clockText(new Date())), 5000)
+  onCleanup(() => clearInterval(tick))
+  const numbers = createMemo(() => {
+    const id = props.sessionID()
+    if (!id) return {}
+    try {
+      const messages = api.state.session.messages(id)
+      const window = (providerID: string, modelID: string) =>
+        api.state.provider.find((entry) => entry.id === providerID)?.models[modelID]?.limit?.context
+      return {
+        share: windowShare(messages, window),
+        speed: speedOf(messages, (message: string) => api.state.part(message)),
+        tokens: writtenOf(messages),
+      }
+    } catch {
+      // The row is decoration: a shape a newer version changed must not take the screen down.
+      return {}
+    }
+  })
+  const parts = createMemo(() => statusLine({
+    activity: activity(), ...numbers(), branch: api.state.vcs?.branch, dirty: dirty(), time: clock(),
+    // The start screen has the folder in its last row.
+    folder: props.sessionID() ? basename(folder(api)) : undefined,
+  }, room(), cells))
+  const tone = (name: string) => (name === "bright" ? theme().primary : name === "plain" ? theme().text : theme().textMuted)
+  return (
+    <Show when={api.kv.get(statusKey, true) !== false}>
+      <box ref={(node: any) => (row = node)} width="100%" height={1} flexShrink={0} flexDirection="row" paddingLeft={props.left}>
+        <Index each={parts()}>
+          {(part, at) => (
+            <box flexDirection="row" height={1} flexShrink={0}>
+              <Show when={at > 0}><text fg={theme().border}>{" · "}</text></Show>
+              <Index each={part().text}>
+                {(piece) => <text fg={tone(piece()[1])} wrapMode="none">{piece()[0]}</text>}
+              </Index>
+            </box>
+          )}
+        </Index>
+      </box>
+    </Show>
   )
 }
 
@@ -932,20 +1036,27 @@ function Cable(props: { api: TuiPluginApi; art?: Art; host: any; onModel?: (mode
 function TypingArea(props: { api: TuiPluginApi; art?: Art; host: any; home?: boolean; onModel?: (model: Model) => void }) {
   const Prompt = props.api.ui.Prompt
   const Slot = props.api.ui.Slot
+  const busy = () => {
+    const id = props.host.session_id
+    return !!id && ["busy", "retry"].includes(props.api.state.session.status(id)?.type ?? "")
+  }
   return (
     <Show when={ownTyping(props.api)} fallback={
-      <Show when={props.home} fallback={
-        <Prompt
-          sessionID={props.host.session_id}
-          visible={props.host.visible}
-          disabled={props.host.disabled}
-          onSubmit={() => props.host.on_submit?.()}
-          ref={props.host.ref}
-          right={<Slot name="session_prompt_right" session_id={props.host.session_id} />}
-        />
-      }>
-        <Prompt ref={props.host.ref} right={<Slot name="home_prompt_right" />} placeholders={stockExamples} />
-      </Show>
+      <>
+        <Show when={props.home} fallback={
+          <Prompt
+            sessionID={props.host.session_id}
+            visible={props.host.visible}
+            disabled={props.host.disabled}
+            onSubmit={() => props.host.on_submit?.()}
+            ref={props.host.ref}
+            right={<Slot name="session_prompt_right" session_id={props.host.session_id} />}
+          />
+        }>
+          <Prompt ref={props.host.ref} right={<Slot name="home_prompt_right" />} placeholders={stockExamples} />
+        </Show>
+        <StatusLine api={props.api} sessionID={() => props.host.session_id} left={2} busy={busy} />
+      </>
     }>
       <Cable api={props.api} art={props.art} host={props.host} onModel={props.onModel} />
     </Show>

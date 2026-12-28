@@ -364,6 +364,12 @@ The brain uses ordinary terminal cells and true colour. It disappears first as t
 
 You type on a cable. A small mascot holds it, it runs under your words, it lights up once you have typed something, and a signal travels along it while the model works. The face changes while the model thinks or writes a file, when a step fails and when an answer is done. Under the cable are the agent and the effort on the left, the model and where it runs on the right, and below them the keys. **Typing area** in `/config` switches between `cable` and `classic`, the box the engine draws itself, with the face at its right end. **Face in the prompt box** takes the mascot off the cable.
 
+Under the typing area is a status line. While a request runs it starts with what the request is doing and for how long: `waiting for the model · 25 s`, `thinking · 12 s`, `writing`, `running bash · 4 s`. It is one line that changes in place, and nothing is added to the chat. After that come the share of the model's window the chat holds (`ctx 12%`), how fast the model wrote (`114 tok/s`), the tokens it wrote in this chat (`3.2K out`), the git branch with `✓` for a clean folder or `●` for changed files, the time and the folder. The agent, the model and the effort are in the row above it. On a narrow screen the parts give way in this order: folder, time, branch, tokens, speed.
+
+The speed is that of the newest answer that took three seconds or more to write, thinking included, from its first word to its last. Waiting for the first word and the run of a command do not count, and a shorter answer is too short to time: over one second the engine's own time stamps can be a third off. Against a stand-in that sends words at a known pace the figure was within one in a hundred.
+
+**Status line** in `/config` switches the row off. With it on, the row of the keys no longer shows the folder and the window share a second time. The branch is asked of git at most every ten seconds and after each answer, never before the screen is drawn.
+
 When you close a chat, two lines stay in the terminal: the chat's title and the command that opens it again, `green-code -s` with the chat's id.
 
 When other agents are attached, their badges and names share a line on the home screen. A chat shows them in the sidebar or along the bottom if the terminal is narrow.
