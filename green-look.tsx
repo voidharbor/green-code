@@ -7,7 +7,7 @@ import type { TuiPluginApi, TuiPluginModule } from "@opencode-ai/plugin/tui"
 import { RGBA, StyledText, type TextRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createRoot, createSignal, For, Index, onCleanup, onMount, Show, untrack } from "solid-js"
-import { brainRows, brainWidth, faceState, frameAt, greeting, hintLine, layout, lookFor, looks, mascotFor, plainPlaceholder, remarkAt, runs, shortPath, signalAt, statusParts, totalMs } from "./look-state.mjs"
+import { brainRows, brainWidth, faceState, frameAt, greeting, hintLine, layout, lookFor, looks, mascotFor, ownGoodbye, plainPlaceholder, remarkAt, runs, shortPath, signalAt, statusParts, totalMs } from "./look-state.mjs"
 
 type Frame = { ms: number; rows: string[]; fg: string[]; bg: string[] }
 type Art = {
@@ -498,6 +498,22 @@ function keepTitle(api: TuiPluginApi) {
   })
 }
 
+// The program says goodbye with its own name in big letters and its own command for opening
+// the chat again. It writes that after the screen is gone, when nothing of the look is drawn
+// any more. The screen puts the terminal's own way of writing back as its last act, so that
+// is the one that changes the words on their way out. A version of the program that keeps
+// it elsewhere says goodbye in its own words.
+function keepGoodbye(api: TuiPluginApi) {
+  const renderer = api.renderer as any
+  const write = renderer.realStdoutWrite
+  if (typeof write !== "function" || write.greenCode) return
+  const own = function (this: unknown, chunk: unknown, ...rest: unknown[]) {
+    return write.call(this, ownGoodbye(chunk, product), ...rest)
+  }
+  own.greenCode = true
+  renderer.realStdoutWrite = own
+}
+
 // Installing is the only way to load a theme. It also leaves a copy in a folder of the program,
 // where every other setup of it on this computer would list the theme, and where an older copy
 // wins over a newer file. The theme stays loaded without the copy.
@@ -919,6 +935,7 @@ export default {
     const [model, setModel] = createSignal<Model | undefined>(undefined, {
       equals: (a, b) => a?.name === b?.name && a?.provider === b?.provider,
     })
+    keepGoodbye(api)
     for (const look of looks) await loadTheme(api, look.id)
 
     const art = createRoot((dispose) => {

@@ -291,6 +291,8 @@ The brain uses ordinary terminal cells and true colour. It disappears first as t
 
 You type on a cable. A small mascot holds it, it runs under your words, it lights up once you have typed something, and a signal travels along it while the model works. The face changes while the model thinks or writes a file, when a step fails and when an answer is done. Under the cable are the agent and the effort on the left, the model and where it runs on the right, and below them the keys. **Typing area** in `/config` switches between `cable` and `classic`, the box the engine draws itself, with the face at its right end. **Face in the prompt box** takes the mascot off the cable.
 
+When you close a chat, two lines stay in the terminal: the chat's title and the command that opens it again, `green-code -s` with the chat's id.
+
 When other agents are attached, their badges and names share a line on the home screen. A chat shows them in the sidebar or along the bottom if the terminal is narrow.
 
 The greeting uses the name you signed in with. It is saved in `~/.config/green-code` when you sign in and removed when you sign out. If you signed in before green-code had the greeting, it has no name until you sign in again.

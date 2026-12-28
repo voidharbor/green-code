@@ -258,3 +258,26 @@ export function plainPlaceholder(text) {
   const match = typeof text === "string" ? /^[^"]*… "(.*)"$/s.exec(text) : null
   return match ? match[1] : text
 }
+
+// What the program prints when a chat is closed: its own name in big letters, the chat's title
+// and its own command for opening the chat again. The same two lines come out here with the
+// command of this product. Every other text is passed on as it is.
+export function ownGoodbye(text, command) {
+  if (typeof text !== "string" || !text.includes("opencode -s ")) return text
+  const rows = text.replace(/\x1b\[[0-9;]*m/g, "").split("\n")
+  const id = rows.map((row) => /^\s*Continue\s+opencode -s (ses_\w+)\s*$/.exec(row)?.[1]).find(Boolean)
+  if (!id) return text
+  const said = rows.map((row) => /^\s*Session\s+(.*\S)\s*$/.exec(row)?.[1]).find(Boolean) ?? ""
+  // The model writes the title, and a terminal acts on some of the characters it could put in.
+  // Until the model has named a chat, its title is a made up one with a date, which says nothing.
+  const clean = said.replace(/[\p{Cc}\p{Cf}]/gu, "").trim()
+  const title = /^(New|Child) session - \d{4}-/.test(clean) ? "" : clean
+  const label = (word) => `\x1b[90m${word.padEnd(10, " ")}\x1b[0m`
+  const lines = [
+    "",
+    ...(title ? [`  ${label("Session")}\x1b[1m${title}\x1b[0m`] : []),
+    `  ${label("Continue")}\x1b[1m${command} -s ${id}\x1b[0m`,
+  ]
+  // The empty lines at the end stay as the program wrote them.
+  return lines.join("\n") + /\n*$/.exec(text)[0]
+}

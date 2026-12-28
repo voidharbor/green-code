@@ -139,6 +139,19 @@ class Screen:
             time.sleep(0.2)
         return False
 
+    def ended_within(self, seconds):
+        try:
+            self.engine.wait(seconds)
+        except subprocess.TimeoutExpired:
+            return False
+        return True
+
+    def after_screen(self):
+        """What is left in the terminal once the full screen is gone, without its colours."""
+        text = self.painted.decode(errors="replace")
+        at = text.rfind("\x1b[?1049l")
+        return re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b[\]P_][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b.", "", text[at:]) if at >= 0 else ""
+
     def type(self, text):
         # Key by key: what arrives in one piece is taken for pasted text.
         for key in text.encode():
@@ -217,6 +230,14 @@ def cable(folder, env, model):
         time.sleep(1)
         run = screen.row_with(CABLE)
         check("and the signal with it", re.search(r"╰─+$", run) and whole(screen), screen.shown())
+
+        screen.type("/exit")
+        os.write(screen.terminal, b"\r")
+        check("the command to leave ends the program", screen.ended_within(20), screen.shown())
+        time.sleep(0.5)
+        said = screen.after_screen()
+        check("its goodbye names this product's command for the chat", re.search(r"Continue +green-code -s ses_\w+", said), repr(said))
+        check("and neither the engine's name nor its big letters", "opencode" not in said.lower() and "█" not in said and "▀" not in said, repr(said))
     finally:
         model.go.set()
         screen.stop()

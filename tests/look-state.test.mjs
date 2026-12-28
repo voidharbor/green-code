@@ -7,6 +7,7 @@ import {
   lookFor,
   looks,
   mascotFor,
+  ownGoodbye,
   faceState,
   frameAt,
   greeting,
@@ -435,4 +436,59 @@ test("plainPlaceholder keeps the example and drops the words around it", () => {
   assert.equal(plainPlaceholder(null), null)
   const styled = { chunks: [] }
   assert.equal(plainPlaceholder(styled), styled)
+})
+
+// The engine's goodbye, built the way the engine builds it.
+function engineGoodbye(title, id) {
+  const label = (word) => `\x1b[90m${word.padEnd(10, " ")}\x1b[0m`
+  const logo = ["  \x1b[90m\u2588\x1b[0m\x1b[48;5;235m \x1b[0m big letters", "  row 2", "  row 3", "  row 4"]
+  return [...logo, "", `  ${label("Session")}\x1b[1m${title}\x1b[0m`, `  ${label("Continue")}\x1b[1mopencode -s ${id}\x1b[0m`, ""].join("\n") + "\n"
+}
+
+test("ownGoodbye keeps the title and names this product's command", () => {
+  const said = ownGoodbye(engineGoodbye("Greeting and quick check-in", "ses_d42de2c87ffePZ5ALe6VEAer0d"), "green-code")
+  assert.equal(said, [
+    "",
+    "  \x1b[90mSession   \x1b[0m\x1b[1mGreeting and quick check-in\x1b[0m",
+    "  \x1b[90mContinue  \x1b[0m\x1b[1mgreen-code -s ses_d42de2c87ffePZ5ALe6VEAer0d\x1b[0m",
+    "",
+    "",
+  ].join("\n"))
+  assert.ok(!/opencode/i.test(said))
+  assert.ok(!said.includes("big letters"))
+})
+
+test("ownGoodbye leaves out a title that says nothing", () => {
+  for (const title of ["New session - 2026-12-28T14:59:55.123Z", "Child session - 2026-12-28T14:59:55.123Z", ""]) {
+    const said = ownGoodbye(engineGoodbye(title, "ses_abc123"), "green-code")
+    assert.equal(said, "\n  \x1b[90mContinue  \x1b[0m\x1b[1mgreen-code -s ses_abc123\x1b[0m\n\n", title)
+  }
+})
+
+test("ownGoodbye lets nothing through that a terminal would act on", () => {
+  // A title can hold anything the model wrote: a new window title, a colour, a bell.
+  const said = ownGoodbye(engineGoodbye("fix \x1b]0;owned\x07 the\x1b[31m tests\u200b", "ses_abc123"), "green-code")
+  const line = said.split("\n")[1]
+  assert.equal(line, "  \x1b[90mSession   \x1b[0m\x1b[1mfix ]0;owned the tests\x1b[0m")
+  assert.equal(said.split("\x07").length, 1)
+})
+
+test("ownGoodbye passes on every other text as it is", () => {
+  const others = [
+    "",
+    "hello\n",
+    "the command opencode -s ses_abc123 opens it",
+    "  Continue  opencode -s not-a-chat\n",
+    "\x1b[2J\x1b[3;1Hrun opencode -s ses_abc123 to continue\x1b[4;1Hmore of a frame",
+  ]
+  for (const text of others) assert.equal(ownGoodbye(text, "green-code"), text)
+  const bytes = new Uint8Array([111, 112, 101, 110])
+  assert.equal(ownGoodbye(bytes, "green-code"), bytes)
+  assert.equal(ownGoodbye(undefined, "green-code"), undefined)
+})
+
+test("ownGoodbye keeps the end of the text as it was", () => {
+  const text = engineGoodbye("A chat", "ses_abc123")
+  assert.ok(ownGoodbye(text, "green-code").endsWith("ses_abc123\x1b[0m\n\n"))
+  assert.ok(ownGoodbye(text.slice(0, -1), "green-code").endsWith("ses_abc123\x1b[0m\n"))
 })
