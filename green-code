@@ -222,6 +222,16 @@ make_config() {
     # $reserve tokens before the window is full. Without it the engine holds the whole
     # answer limit back instead.
     local output=32000 reserve=8192
+    # The windows of the default model. The server names the window it serves the model
+    # with. A chat starts with at most $usual tokens of it, and green-code offers a smaller
+    # window and the server's whole one as entries named MODEL-LABEL. Such an entry asks the
+    # server for the same model, so picking it loads nothing there: only the point where the
+    # chat is shortened moves. A window the server serves under a name of its own is an
+    # entry of the same form.
+    local small=65536 usual=131072 served=0 window number
+    local listed=() contexts=()
+    # shellcheck disable=SC2016
+    local form='"%s": {%s"name": "%s", "tool_call": true, "reasoning": true, "temperature": true, "limit": {"context": %s, "input": %s, "output": %s}, "variants": {"auto": {}, "fast": {"reasoningEffort": "none"}, "ultracode": {}}}'
     # 50 lines of the longest names and numbers fit in 4096 bytes. The byte check is
     # needed because A-Z can match accented letters, and because read drops zero bytes.
     [[ $(wc -c < "$work/reply") -le 4096 ]] || return 1
@@ -241,12 +251,32 @@ make_config() {
         [[ $names != *" $model "* ]] || continue
         names="$names$model "
         [[ -n $first ]] || first=$model
-        printf -v entry '"%s": {"name": "%s", "tool_call": true, "reasoning": true, "temperature": true, "limit": {"context": %s, "input": %s, "output": %s}, "variants": {"auto": {}, "fast": {"reasoningEffort": "none"}, "ultracode": {}}}' \
-            "$model" "$model" "$context" "$context" "$output"
-        models="$models${models:+, }$entry"
+        listed+=("$model")
+        contexts+=("$context")
     done < "$work/reply"
     [[ -n $first ]] || return 1
     [[ $names == *" $default "* ]] || default=$first
+    for ((number = 0; number < ${#listed[@]}; number++)); do
+        model=${listed[number]}
+        context=${contexts[number]}
+        if [[ $model == "$default" ]]; then
+            served=$context
+            [[ $context -le $usual ]] || context=$usual
+        fi
+        # shellcheck disable=SC2059
+        printf -v entry "$form" "$model" '' "$model" "$context" "$context" "$output"
+        models="$models${models:+, }$entry"
+    done
+    for window in "$small" "$served"; do
+        # The usual window is the model's own entry. Nothing larger than the server serves.
+        [[ $window -lt $served || $window -gt $usual ]] || continue
+        model=$default-$((window / 1024))k
+        [[ $names != *" $model "* ]] || continue
+        names="$names$model "
+        # shellcheck disable=SC2059
+        printf -v entry "$form" "$model" "\"id\": \"$default\", " "$default $((window / 1024))k" "$window" "$window" "$output"
+        models="$models, $entry"
+    done
     # shellcheck disable=SC2016
     printf '{"$schema": "https://opencode.ai/config.json", "plugin": ["./local-sampling.mjs", "./green-helper.mjs"], "instructions": ["{env:GREEN_CODE_HOME}/rules.md", "{env:GREEN_CODE_CHECK_RULE}"], "formatter": {}, "permission": {"external_directory": "allow", "read": "allow"}, "compaction": {"reserved": %s}, "mcp": {"chrome": {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"], "enabled": false, "timeout": 120000}}, "enabled_providers": ["deepthought", "{env:GREEN_CODE_VENICE}"], "model": "deepthought/%s", "provider": {"deepthought": {"name": "Deep Thought", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "%s/v1", "apiKey": "{file:./token}", "headers": {"X-Green-Code-Agent": "{env:GREEN_CODE_AGENT}"}}, "models": {%s}}}}\n' \
         "$reserve" "$default" "$server" "$models"
@@ -696,14 +726,35 @@ need_venice() {
         'They are for a person at a terminal, switched on with: green-code settings venice on'
 }
 
+# picked_window CONFIG PROVIDER: the entry for the window in the settings file "context",
+# or nothing. A window of a model is an entry named MODEL-LABEL, such as qwen4-2bit-64k,
+# whether the server serves that name or make_config wrote it. Only an entry that is in the
+# config is named: the engine does not start on a model it does not know.
+picked_window() {
+    local label='' label_form='^[0-9]{1,4}k$' text model_form="\"model\": \"$2/([A-Za-z0-9._:-]+)\"" name
+    [[ -f $settings/context && -f $1 ]] || return 0
+    # The whole first line, as "green-code settings" and the screen read it.
+    IFS= read -r label 2> /dev/null < "$settings/context" || true
+    [[ $label =~ $label_form ]] || return 0
+    text=$(cat -- "$1" 2> /dev/null) || return 0
+    [[ $text =~ $model_form ]] || return 0
+    name=${BASH_REMATCH[1]}-$label
+    [[ $text != *"\"$name\": {"* ]] || printf '%s' "$name"
+}
+
 # A project's own config, in its folder or its .opencode folder, is read after green-code's
 # and could name any provider that has a key on this computer, for any kind of start. What
 # is set here the engine reads last of all, so the list of providers stays the one decided
 # above. What a caller put there is replaced.
+#
+# The same place carries the window the person picked with "green-code settings context":
+# as the model a new chat starts on. A model the caller names still wins, and a chat that
+# is continued keeps the model it began on.
 pin_providers() {
-    local own=ollama
+    local own=ollama model
     [[ ${OPENCODE_CONFIG:-} != "$settings/opencode.json" ]] || own=deepthought
-    export OPENCODE_CONFIG_CONTENT="{\"enabled_providers\": [\"$own\"${GREEN_CODE_VENICE:+, \"venice\"}]}"
+    model=$(picked_window "${OPENCODE_CONFIG:-}" "$own")
+    export OPENCODE_CONFIG_CONTENT="{\"enabled_providers\": [\"$own\"${GREEN_CODE_VENICE:+, \"venice\"}]${model:+, \"model\": \"$own/$model\"}}"
 }
 
 launch() {

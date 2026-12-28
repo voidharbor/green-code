@@ -87,6 +87,22 @@ config() {
     python3 -c '
 import json, sys
 server, default, models = sys.argv[1], sys.argv[2], sys.argv[3:]
+def entry(name, context, served=None):
+    made = {"id": served} if served else {}
+    made.update({"name": name, "tool_call": True, "reasoning": True, "temperature": True,
+                 "limit": {"context": context, "input": context, "output": 32000},
+                 "variants": {"auto": {}, "fast": {"reasoningEffort": "none"}, "ultracode": {}}})
+    return made
+windows = dict(zip(models[::2], map(int, models[1::2])))
+entries = {name: entry(name, context) for name, context in windows.items()}
+# The default model starts with at most 131072 tokens. A smaller window and the whole one
+# the server serves are entries of their own, which ask the server for the model itself.
+served = windows.get(default, 0)
+entries[default] = entry(default, min(served, 131072))
+for window in (65536, served):
+    label = "%dk" % (window // 1024)
+    if (window < served or window > 131072) and default + "-" + label not in entries:
+        entries[default + "-" + label] = entry(default + " " + label, window, default)
 print(json.dumps({
     "$schema": "https://opencode.ai/config.json",
     "plugin": ["./local-sampling.mjs", "./green-helper.mjs"],
@@ -103,10 +119,7 @@ print(json.dumps({
         "npm": "@ai-sdk/openai-compatible",
         "options": {"baseURL": server + "/v1", "apiKey": "{file:./token}",
                     "headers": {"X-Green-Code-Agent": "{env:GREEN_CODE_AGENT}"}},
-        "models": {name: {"name": name, "tool_call": True, "reasoning": True, "temperature": True,
-                          "limit": {"context": int(context), "input": int(context), "output": 32000},
-                          "variants": {"auto": {}, "fast": {"reasoningEffort": "none"}, "ultracode": {}}}
-                   for name, context in zip(models[::2], models[1::2])},
+        "models": entries,
     }},
 }))' "$server" "$@"
 }
@@ -1737,6 +1750,33 @@ accepted 'a name twice counts once' 'default a\na 1\nb 2\na 3\n' a a 1 b 2
 accepted 'longest name and number' "default $long\n$long 999999999\n" "$long" "$long" 999999999
 accepted 'a model called default' 'default default\ndefault 5\n' default default 5
 accepted 'no newline at the end' 'default a\na 1' a a 1
+# The windows of the default model are entries of the launcher's own.
+accepted 'a default model served with more than the usual window' 'default wide\nwide 262144\nother 262144\n' wide wide 262144 other 262144
+accepted 'a default model served with the usual window' 'default wide\nwide 131072\nother 262144\n' wide wide 131072 other 262144
+accepted 'the first model gets them when the default is not listed' 'default gone\nwide 262144\na 1\n' wide wide 262144 a 1
+accepted 'a default model with a small window gets none' 'default a\na 65536\nother 262144\n' a a 65536 other 262144
+accepted 'a name the server serves itself is left to the server' 'default wide\nwide 262144\nwide-64k 32768\nwide-256k 200000\n' \
+    wide wide 262144 wide-64k 32768 wide-256k 200000
+accepted 'a window that is not a round number' 'default wide\nwide 200000\n' wide wide 200000
+python3 - "$(config wide wide 262144 other 262144)" "$(config wide wide 131072)" "$(config a a 65536)" "$(config wide wide 200000)" <<'PYTHON'
+import json, sys
+big, usual, small, odd = (json.loads(text)["provider"]["deepthought"]["models"] for text in sys.argv[1:])
+window = lambda size: {"context": size, "input": size, "output": 32000}
+assert sorted(big) == ["other", "wide", "wide-256k", "wide-64k"], sorted(big)
+# A chat starts with 131072 tokens of the window. The whole window is an entry to pick.
+assert big["wide"]["limit"] == window(131072) and "id" not in big["wide"], big["wide"]
+# They ask the server for the model itself, so nothing is loaded there when one is picked.
+assert big["wide-64k"]["id"] == big["wide-256k"]["id"] == "wide"
+assert big["wide-64k"]["limit"] == window(65536) and big["wide-256k"]["limit"] == window(262144)
+assert big["wide-64k"]["name"] == "wide 64k" and big["wide-256k"]["name"] == "wide 256k"
+assert big["wide-64k"]["variants"] == big["wide-256k"]["variants"] == big["wide"]["variants"]
+# Only the default model: another one keeps the window the server gives it.
+assert big["other"]["limit"] == window(262144)
+assert sorted(usual) == ["wide", "wide-64k"] and usual["wide"]["limit"] == window(131072), sorted(usual)
+assert sorted(small) == ["a"] and small["a"]["limit"] == window(65536), sorted(small)
+assert sorted(odd) == ["wide", "wide-195k", "wide-64k"] and odd["wide-195k"]["limit"] == window(200000), sorted(odd)
+PYTHON
+same 'those entries ask the server for the default model, and no window is larger than the server serves' 0 "$?"
 # shellcheck disable=SC2046
 accepted '50 lines' "default m1\n$(printf 'm%s 9\\n' $(seq 1 49))" m1 $(for n in $(seq 1 49); do echo "m$n 9"; done)
 
@@ -2173,6 +2213,64 @@ printf 'on\noff\n' > "$settings/venice"
 typed --
 same 'a person, only the first line counts' venice "$(venice_seen)"
 rm -f "$settings/venice" "$record-venice" "$record-pin"
+
+echo 'The window a person picked'
+cp -p "$settings/opencode.json" "$box/config-before"
+cp "$control/models" "$box/models-before"
+printf 'default wide\nwide 131072\nwide-256k 262144\nother 262144\n' > "$control/models"
+launch '' models
+# window TEXT [WORD ...]: a program starts green-code while the settings file holds TEXT.
+window() {
+    printf '%b' "$1" > "$settings/context"
+    shift
+    rm -f "$record-pin"
+    launch '' "$@"
+}
+picked='{"enabled_providers": ["deepthought"], "model": "deepthought/wide-64k"}'
+for words in '' 'run hello' 'run -c hello' 'run -m deepthought/other hello' serve models; do
+    # shellcheck disable=SC2086
+    window '64k\n' $words
+    same "64k, green-code $words: a new chat starts on that entry" "$picked" "$(pin_seen)"
+done
+same 'and the words of the caller stay as they were' 'args: [models]' "$(recorded | head -n 1)"
+window '256k\n' run hello
+same 'a window the server serves under its own name' '{"enabled_providers": ["deepthought"], "model": "deepthought/wide-256k"}' "$(pin_seen)"
+printf 'default wide\nwide 262144\n' > "$control/models"
+launch '' models
+window '256k\n' run hello
+same 'the whole window of a model the server serves once' '{"enabled_providers": ["deepthought"], "model": "deepthought/wide-256k"}' "$(pin_seen)"
+window '64k\n' run hello
+same 'and its small one' "$picked" "$(pin_seen)"
+window '128k\n' run hello
+same 'the usual window is the model itself, so nothing is named' "$ours" "$(pin_seen)"
+printf 'default wide\nwide 131072\nwide-256k 262144\nother 262144\n' > "$control/models"
+launch '' models
+window '64k' run hello
+same 'no newline at the end' "$picked" "$(pin_seen)"
+window '64k\n256k\n' run hello
+same 'only the first line counts' "$picked" "$(pin_seen)"
+printf 'on\n' > "$settings/venice"
+printf '64k\n' > "$settings/context"
+typed --
+same 'next to the Venice models of a person' '{"enabled_providers": ["deepthought", "venice"], "model": "deepthought/wide-64k"}' "$(pin_seen)"
+rm -f "$settings/venice" "$record-venice"
+# Only a label, and only one that the saved list holds: the engine ends on a model it does not know.
+for text in '' '\n' 'default\n' '128k\n' '64K\n' '64k"}\n' ' 64k\n' '64k \n' '64k extra\n' '12345k\n' 'k\n' '-64k\n' 'wide-64k\n' '../64k\n'; do
+    window "$text" run hello
+    same "nothing is named for: $text" "$ours" "$(pin_seen)"
+done
+rm -f "$settings/context"
+launch '' run hello
+same 'no file: nothing is named' "$ours" "$(pin_seen)"
+printf 'default small\nsmall 65536\n' > "$control/models"
+launch '' models
+window '64k\n' run hello
+same 'a list without that window: nothing is named' "$ours" "$(pin_seen)"
+(cd "$box/project" && in_box OPENCODE_CONFIG_CONTENT='{"model": "deepthought/wide-256k"}' "$shell" "$launcher" run hello < /dev/null > /dev/null 2>&1)
+same 'and a model a caller put there is dropped' "$ours" "$(pin_seen)"
+rm -f "$settings/context" "$record-pin"
+cp "$box/models-before" "$control/models"
+cp -p "$box/config-before" "$settings/opencode.json"
 
 echo 'Sign out'
 token=$(cat "$settings/token")
