@@ -7,7 +7,7 @@ import type { TuiPluginApi, TuiPluginModule } from "@opencode-ai/plugin/tui"
 import { RGBA, StyledText, type TextRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createRoot, createSignal, For, Index, onCleanup, onMount, Show, untrack } from "solid-js"
-import { brainRows, brainWidth, engineThemes, faceState, frameAt, greeting, hintLine, layout, lookFor, looks, mascotFor, ownGoodbye, plainPlaceholder, remarkAt, runs, shortPath, signalAt, statusParts, themeChoices, themeFor, totalMs } from "./look-state.mjs"
+import { activityOf, activityText, brainRows, brainWidth, engineThemes, faceState, frameAt, greeting, hintLine, layout, lookFor, looks, mascotFor, ownGoodbye, plainPlaceholder, remarkAt, runs, shortPath, signalAt, statusParts, themeChoices, themeFor, totalMs } from "./look-state.mjs"
 
 type Frame = { ms: number; rows: string[]; fg: string[]; bg: string[] }
 type Art = {
@@ -262,6 +262,29 @@ function chatFace(api: TuiPluginApi, sessionID: () => string | undefined) {
   }, false)
   const state = createMemo(() => faceState(api.state, sessionID(), finishedAt(), now()))
   return { state, busy }
+}
+
+// What the running request of a chat is doing, in one line: "waiting for the model · 25 s".
+// It is empty while nothing runs, and its time goes on once a second.
+function chatActivity(api: TuiPluginApi, sessionID: () => string | undefined) {
+  const [second, setSecond] = createSignal(0)
+  const busy = createMemo(() => {
+    const id = sessionID()
+    return !!id && ["busy", "retry"].includes(api.state.session.status(id)?.type ?? "")
+  })
+  createEffect(() => {
+    if (!busy()) return
+    const timer = setInterval(() => setSecond((value) => value + 1), 1000)
+    onCleanup(() => clearInterval(timer))
+  })
+  const activity = createMemo((before: ReturnType<typeof activityOf>) => {
+    second()
+    const id = sessionID()
+    if (!id || !busy()) return undefined
+    const parts = (message: string) => api.state.part(message)
+    return activityOf({ busy: true, messages: api.state.session.messages(id), parts, now: Date.now(), before })
+  }, undefined)
+  return createMemo(() => activityText(activity(), Date.now()))
 }
 
 function ChatFace(props: { api: TuiPluginApi; art?: Art; sessionID: string }) {
