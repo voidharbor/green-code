@@ -73,13 +73,29 @@ test("the notes go out when the folder is written another way, or is not named a
   }
 })
 
-test("a request without a model or with an odd system text is left alone", async () => {
+test("when the engine names no model the notes stay here", async () => {
+  const list = [start + notes + rules]
+  await system({}, { system: list })
+  assert.equal(list[0], start + rules)
+  const none = [start + notes]
+  await system({ sessionID: "s", model: undefined }, { system: none })
+  assert.equal(none[0], start)
+  const unnamed = [start + notes + rules]
+  await system({ model: {} }, { system: unnamed })
+  assert.equal(unnamed[0], start + rules)
+})
+
+test("the notes go out even when the line with the path is written another way", async () => {
+  const odd = "From the file kit/memory.md:\n# Notes from Claude Code\n\nThe notes are in this folder:\n\n/home/somebody/notes\n"
+  assert.equal(await sent("venice", start + odd + rules), start + "From the file kit/memory.md:\n" + rules)
+  assert.equal(await sent("venice", start + rules + odd), start + rules + "From the file kit/memory.md:\n")
+  assert.equal(await sent("ollama", start + odd + rules), start + odd + rules)
+})
+
+test("an odd system text is left alone", async () => {
   const output = { system: "not a list" }
   await system({ model: { providerID: "venice" } }, output)
   assert.equal(output.system, "not a list")
-  const list = [start + notes]
-  await system({}, { system: list })
-  assert.equal(list[0], start + notes)
   const mixed = [7, start + notes + rules]
   await system({ model: { providerID: "venice" } }, { system: mixed })
   assert.deepEqual(mixed, [7, start + rules])

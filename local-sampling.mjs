@@ -17,6 +17,8 @@ function memoryFiles(env) {
     .map((file) => resolve(file))
 }
 
+// A block runs from its line with the path to the next such line, or to the end of the text. So
+// when the notes are the last file, whatever the engine put after them in the same text goes too.
 function withoutMemory(text, files) {
   const blocks = text.split(/^(?=Instructions from: )/m)
   const kept = blocks.filter((block) => {
@@ -26,7 +28,12 @@ function withoutMemory(text, files) {
     const body = end < 0 ? "" : block.slice(end + 1)
     return !files.includes(resolve(path)) && !body.startsWith(notesTitle)
   })
-  return kept.join("")
+  // The last net, for an engine that writes the line with the path another way: from the
+  // title of the notes to the next file or the end.
+  return kept.map((block) => {
+    const at = block.search(/^# Notes from Claude Code/m)
+    return at < 0 ? block : block.slice(0, at)
+  }).join("")
 }
 
 export default {
@@ -41,9 +48,11 @@ export default {
         }
       },
       // A model that is not ours runs at a hosted service. The notes hold private things about the
-      // person, so such a model is not told that they exist or where they are.
-      "experimental.chat.system.transform": async ({ model }, output) => {
-        if (!model || ours.includes(model.providerID) || !Array.isArray(output.system)) return
+      // person, so such a model is not told that they exist or where they are. Only a model that
+      // is known to be ours gets them: when the engine names no model, they stay here.
+      "experimental.chat.system.transform": async (input, output) => {
+        const model = input?.model
+        if (!Array.isArray(output?.system) || (model && ours.includes(model.providerID))) return
         const files = memoryFiles(process.env)
         // In place: the engine goes on with the list it handed over.
         output.system.forEach((text, place) => {
