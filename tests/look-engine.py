@@ -207,6 +207,16 @@ def cable(folder, env, model):
         os.write(screen.terminal, b"\x1b")
         check("escape leaves it", screen.wait_for("tab agents") and whole(screen), screen.shown())
 
+        screen.type("/themes")
+        os.write(screen.terminal, b"\r")
+        check("the list of themes opens", screen.wait_for("Themes"), screen.shown())
+        screen.type("stand")
+        shown = screen.shown()
+        check("the engine's own theme is in it as standard", screen.row_with("standard").strip().endswith("standard"), shown)
+        check("and the engine's name is not in the list", "opencode" not in shown.lower(), shown)
+        os.write(screen.terminal, b"\x1b")
+        check("escape closes the list and the typing area is whole", screen.gone_within("Themes") and whole(screen), screen.shown())
+
         screen.type("hello cable")
         first = screen.row_with("╮")
         check("what is typed lands beside the mascot", "hello cable" in first and EXAMPLE not in screen.shown(), first)

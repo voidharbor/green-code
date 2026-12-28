@@ -281,3 +281,33 @@ export function ownGoodbye(text, command) {
   // The empty lines at the end stay as the program wrote them.
   return lines.join("\n") + /\n*$/.exec(text)[0]
 }
+
+// The themes this version of the engine brings along. A plugin is not told their names, only
+// whether a name exists, so they are kept here and asked about one by one.
+export const engineThemes = [
+  "aura", "ayu", "carbonfox", "catppuccin", "catppuccin-frappe", "catppuccin-macchiato", "cobalt2", "cursor", "dracula",
+  "everforest", "flexoki", "github", "gruvbox", "kanagawa", "lucent-orng", "material", "matrix", "mercury", "monokai",
+  "nightowl", "nord", "one-dark", "opencode", "orng", "osaka-jade", "palenight", "rosepine", "solarized", "synthwave84",
+  "system", "tokyonight", "vercel", "vesper", "zenburn",
+]
+
+// The engine's own theme carries the engine's name. It is shown as "standard" everywhere.
+export function themeTitle(name) {
+  return name === "opencode" ? "standard" : name
+}
+
+// The list of themes to pick from: the engine's, the looks and the files a person added, each
+// once, only those that exist, in the order of their shown names.
+export function themeChoices(names, has) {
+  const seen = new Set()
+  return names
+    .filter((name) => typeof name === "string" && name !== "" && !seen.has(name) && seen.add(name) && has(name))
+    .map((name) => ({ value: name, title: themeTitle(name) }))
+    .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }))
+}
+
+// The theme to show while a person types in the list: the first whose shown name holds the words.
+export function themeFor(choices, query) {
+  const words = String(query ?? "").trim().toLowerCase()
+  return words ? choices.find((choice) => choice.title.toLowerCase().includes(words))?.value : undefined
+}

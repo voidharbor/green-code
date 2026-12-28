@@ -285,7 +285,7 @@ Type `/look` or open **Terminal look** in `/config`. Your choice is saved for th
 | Blade Runner Amber | Visor | Amber scan lines |
 | Cyberpunk Neon | Core | Cyan and magenta pulses |
 
-In `/config`, press Enter on **Mascot style** to keep a particular character across looks. Choose **Theme default** to follow the table again. **Brain art** cycles through Blocks, ASCII and Off. **Reduce motion** freezes the animations. The wider theme list is still available through `/themes`.
+In `/config`, press Enter on **Mascot style** to keep a particular character across looks. Choose **Theme default** to follow the table again. **Brain art** cycles through Blocks, ASCII and Off. **Reduce motion** freezes the animations. The wider theme list is still available through `/themes`, where the engine's own theme is called `standard`.
 
 The brain uses ordinary terminal cells and true colour. It disappears first as the window shrinks. The mascot sits next to the greeting, model and folder, switches to a smaller drawing on narrow screens and disappears on very short screens.
 

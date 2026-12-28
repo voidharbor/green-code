@@ -4,6 +4,7 @@ import { test } from "node:test"
 import {
   brainRows,
   brainWidth,
+  engineThemes,
   lookFor,
   looks,
   mascotFor,
@@ -20,6 +21,9 @@ import {
   shortPath,
   signalAt,
   statusParts,
+  themeChoices,
+  themeFor,
+  themeTitle,
   totalMs,
   WRITE_TOOLS,
 } from "../look-state.mjs"
@@ -491,4 +495,46 @@ test("ownGoodbye keeps the end of the text as it was", () => {
   const text = engineGoodbye("A chat", "ses_abc123")
   assert.ok(ownGoodbye(text, "green-code").endsWith("ses_abc123\x1b[0m\n\n"))
   assert.ok(ownGoodbye(text.slice(0, -1), "green-code").endsWith("ses_abc123\x1b[0m\n"))
+})
+
+test("the engine's own theme is shown as standard, every other under its name", () => {
+  assert.equal(themeTitle("opencode"), "standard")
+  assert.equal(themeTitle("tokyonight"), "tokyonight")
+  assert.equal(themeTitle("phosphor"), "phosphor")
+  const shown = themeChoices(engineThemes, () => true).map((choice) => choice.title)
+  assert.equal(shown.length, engineThemes.length)
+  assert.ok(shown.includes("standard"))
+  assert.ok(!shown.some((title) => /opencode/i.test(title)))
+})
+
+test("themeChoices lists each theme once, only those that exist, by shown name", () => {
+  const there = new Set(["zenburn", "opencode", "aura", "phosphor", "Mine"])
+  const choices = themeChoices(["zenburn", "opencode", "nord", "aura", "phosphor", "opencode", "Mine", "", undefined], (name) => there.has(name))
+  assert.deepEqual(choices, [
+    { value: "aura", title: "aura" },
+    { value: "Mine", title: "Mine" },
+    { value: "phosphor", title: "phosphor" },
+    { value: "opencode", title: "standard" },
+    { value: "zenburn", title: "zenburn" },
+  ])
+  assert.deepEqual(themeChoices([], () => true), [])
+  assert.deepEqual(themeChoices(engineThemes, () => false), [])
+})
+
+test("the engine's themes are named once each, with its own among them", () => {
+  assert.equal(new Set(engineThemes).size, engineThemes.length)
+  assert.ok(engineThemes.includes("opencode"))
+  for (const look of looks) assert.ok(!engineThemes.includes(look.id), look.id)
+})
+
+test("themeFor finds the first theme whose shown name holds what was typed", () => {
+  const choices = themeChoices(["opencode", "tokyonight", "nord", "one-dark"], () => true)
+  assert.equal(themeFor(choices, "tok"), "tokyonight")
+  assert.equal(themeFor(choices, " STAND "), "opencode")
+  assert.equal(themeFor(choices, "n"), "nord")
+  // The engine's name finds nothing: it is not shown.
+  assert.equal(themeFor(choices, "opencode"), undefined)
+  assert.equal(themeFor(choices, ""), undefined)
+  assert.equal(themeFor(choices, undefined), undefined)
+  assert.equal(themeFor([], "x"), undefined)
 })

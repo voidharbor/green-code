@@ -1,5 +1,5 @@
 /** @jsxImportSource @opentui/solid */
-import { existsSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -7,7 +7,7 @@ import type { TuiPluginApi, TuiPluginModule } from "@opencode-ai/plugin/tui"
 import { RGBA, StyledText, type TextRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createRoot, createSignal, For, Index, onCleanup, onMount, Show, untrack } from "solid-js"
-import { brainRows, brainWidth, faceState, frameAt, greeting, hintLine, layout, lookFor, looks, mascotFor, ownGoodbye, plainPlaceholder, remarkAt, runs, shortPath, signalAt, statusParts, totalMs } from "./look-state.mjs"
+import { brainRows, brainWidth, engineThemes, faceState, frameAt, greeting, hintLine, layout, lookFor, looks, mascotFor, ownGoodbye, plainPlaceholder, remarkAt, runs, shortPath, signalAt, statusParts, themeChoices, themeFor, totalMs } from "./look-state.mjs"
 
 type Frame = { ms: number; rows: string[]; fg: string[]; bg: string[] }
 type Art = {
@@ -929,6 +929,48 @@ function TypingArea(props: { api: TuiPluginApi; art?: Art; host: any; home?: boo
   )
 }
 
+// The list of themes. The program's own list shows the program's name as one of the themes, so
+// this one takes its place: the same themes, with the program's own shown as "standard". It
+// behaves like the program's list: a theme shows as soon as it is reached, and leaving without
+// a pick puts back the one from before.
+function themeNames(api: TuiPluginApi) {
+  const config = api.state.path.config || join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "opencode")
+  const places = [config, join(folder(api), ".opencode"), join(api.state.path.worktree || folder(api), ".opencode")]
+  // Themes a person added are files, and the program names each after its file.
+  const added = places.flatMap((place) => {
+    try {
+      return readdirSync(join(place, "themes"))
+    } catch {
+      return []
+    }
+  }).filter((file) => file.endsWith(".json")).map((file) => file.slice(0, -5))
+  return [...engineThemes, ...looks.map((look) => look.id), ...added]
+}
+
+function Themes(props: { api: TuiPluginApi }) {
+  const api = props.api
+  const before = api.theme.selected
+  const choices = themeChoices(themeNames(api), (name: string) => api.theme.has(name))
+  let picked = false
+  onCleanup(() => {
+    if (!picked) api.theme.set(before)
+  })
+  return (
+    <api.ui.DialogSelect
+      title="Themes"
+      current={before}
+      options={choices}
+      onMove={(option) => { api.theme.set(option.value) }}
+      onFilter={(query) => { api.theme.set(themeFor(choices, query) ?? before) }}
+      onSelect={(option) => {
+        picked = true
+        api.theme.set(option.value)
+        api.ui.dialog.clear()
+      }}
+    />
+  )
+}
+
 export default {
   id: "green-code-look",
   async tui(api) {
@@ -944,6 +986,18 @@ export default {
       keepTheme(api)
       watchKeys(api)
       return selectedArt(api)
+    })
+
+    // A command of the same name takes the place of the program's, with its key and its slash word.
+    api.keymap.registerLayer({
+      commands: [{
+        namespace: "palette",
+        name: "theme.switch",
+        title: "Switch theme",
+        category: "System",
+        slashName: "themes",
+        run: () => api.ui.dialog.replace(() => <Themes api={api} />),
+      }],
     })
 
     api.slots.register({
