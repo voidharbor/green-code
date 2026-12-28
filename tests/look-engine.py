@@ -4,7 +4,9 @@
 The look takes the engine's typing box apart and draws a cable around its text field. That
 leans on how this version of the engine builds the box, so these checks start the real full
 screen and read what it paints. The settings menu is measured here too: it has to cover the
-engine's frame for dialogs to the row. A stand-in model server answers, so nothing leaves the computer.
+engine's frame for dialogs to the row. So is the one screen for model, window and effort, which
+reaches into the engine for the model in use. A stand-in model server answers, so nothing leaves
+the computer.
 Needs OpenCode 1.18.34 and node, and skips itself with exit 0 without them.
 """
 import fcntl
@@ -328,6 +330,151 @@ def menu(folder, env):
             screen.stop()
 
 
+KEYS = {"up": b"\x1b[A", "down": b"\x1b[B", "right": b"\x1b[C", "left": b"\x1b[D", "tab": b"\t", "enter": b"\r", "esc": b"\x1b"}
+
+
+def press(screen, name, times=1):
+    # In one piece each: the engine takes the first sign of an arrow alone for the escape key.
+    for _ in range(times):
+        os.write(screen.terminal, KEYS[name])
+        time.sleep(0.4)
+
+
+def command(screen, word):
+    screen.type(word)
+    press(screen, "enter")
+
+
+def pick(folder, env):
+    """Model, window and effort on one screen, and the old lists beside it."""
+    title = "Model, window and effort"
+    efforts = {"auto": {}, "fast": {"reasoningEffort": "none"}, "ultracode": {}}
+    config = json.loads((folder / "opencode.json").read_text())
+    address = config["provider"]["standin"]["options"]["baseURL"]
+
+    def entry(name, context, **more):
+        return {"name": name, "tool_call": True, "limit": {"context": context, "output": 8192}, **more}
+
+    # Named like green-code's own provider, or every pick would bring the word about a hosted model.
+    (folder / "opencode-pick.json").write_text(json.dumps({
+        "$schema": "https://opencode.ai/config.json", "enabled_providers": ["deepthought"], "model": "deepthought/qwen4-2bit",
+        "small_model": "deepthought/qwen4-2bit", "share": "disabled", "autoupdate": False,
+        "provider": {"deepthought": {
+            "name": "Stand-in", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": address, "apiKey": "none"},
+            "models": {
+                "qwen4-2bit": entry("qwen4-2bit", 131072, variants=efforts),
+                "ornith-2bit": entry("ornith-2bit", 65536, variants=efforts),
+                "bare": entry("bare", 32768),
+                "qwen4-2bit-64k": entry("qwen4-2bit 64k", 65536, id="qwen4-2bit", variants=efforts),
+            },
+        }},
+    }))
+    (folder / "tui-pick.json").write_text(json.dumps({
+        "$schema": "https://opencode.ai/tui.json", "theme": "phosphor",
+        "plugin": [str(REPO / name) for name in ("green-look.tsx", "green-config.tsx", "green-context.tsx")],
+        "plugin_enabled": {"internal:home-tips": False},
+    }))
+    notes = json.loads((REPO / "model-notes.json").read_text())
+    saved = folder / "config/green-code/context"
+    saved.unlink(missing_ok=True)
+    own = {**env, "OPENCODE_CONFIG": str(folder / "opencode-pick.json"), "OPENCODE_TUI_CONFIG": str(folder / "tui-pick.json"),
+           "GREEN_CODE_HELPERS": "claude"}
+    screen = Screen(folder, own, {})
+    try:
+        screen.wait_for(CABLE)
+        command(screen, "/models")
+        check("pick: the word for the model list opens the one screen", screen.wait_for(title), screen.shown())
+        shown = screen.shown()
+        first = screen.row_with("★ recommended")
+        check("pick: the model green-code starts on is first, in use and recommended", re.search(r"❯ ● qwen4-2bit +★ recommended", first), shown)
+        check("pick: with what it is for", notes["qwen4-2bit"]["note"] in first, first)
+        check("pick: a window is no row of the list", not re.search(r"qwen4-2bit 64k|qwen4-2bit-64k", shown), shown)
+        check("pick: a model without a note shows its window", re.search(r"bare +32K window", shown), shown)
+        check("pick: the window row has both windows, the model's own picked and starred", re.search(r"Window +64K +\[★ 128K\]", shown), shown)
+        check("pick: the effort row lets the model decide", re.search(r"Effort +\[★ auto\] +fast +ultracode", shown), shown)
+
+        press(screen, "down")
+        shown = screen.shown()
+        check("pick: another model brings its own window", re.search(r"❯ +ornith-2bit", shown) and re.search(r"Window +\[★ 64K\]", shown), shown)
+        check("pick: and says that it is the only one", "The one window this model is offered in." in shown, shown)
+        press(screen, "enter")
+        check("pick: enter closes the screen", screen.gone_within(title), screen.shown())
+        check("pick: and says what is in use", screen.wait_for("ornith-2bit · 64K · auto.", 10), screen.shown())
+        status = screen.row_with("Build")
+        check("pick: the typing area shows the model and the effort", re.search(r"Build · auto +ornith-2bit · Stand-in", status), status)
+
+        # The engine registers its own commands again after a pick. Its list once came back here.
+        command(screen, "/models")
+        check("pick: the screen opens again after a pick", screen.wait_for(title) and "Select model" not in screen.shown(), screen.shown())
+        check("pick: the pointer is on the model in use", re.search(r"❯ ● ornith-2bit", screen.shown()), screen.shown())
+        press(screen, "up")
+        press(screen, "left")
+        press(screen, "tab")
+        shown = screen.shown()
+        check("pick: left and right change the window", re.search(r"Window +\[64K\] +★ 128K", shown), shown)
+        check("pick: tab changes the effort", re.search(r"Effort +★ auto +\[fast\] +ultracode", shown), shown)
+        press(screen, "enter")
+        # The message is as wide as its box allows, so its second sentence may go on in the next row.
+        check("pick: all three are taken at once", screen.wait_for("qwen4-2bit · 64K · fast.", 10) and "New chats start" in screen.shown(), screen.shown())
+        status = screen.row_with("Build")
+        check("pick: the chat runs in that window with that effort", re.search(r"Build · fast +qwen4-2bit 64k · Stand-in", status), status)
+        check("pick: the window is kept for new chats, the way /context keeps it",
+              saved.exists() and saved.read_text() == "64k\n", saved.read_text() if saved.exists() else "no file")
+
+        command(screen, "/models")
+        screen.wait_for(title)
+        check("pick: the window in use is the one picked", re.search(r"Window +\[64K\] +★ 128K", screen.shown()), screen.shown())
+        screen.type("orn")
+        shown = screen.shown()
+        check("pick: typing narrows the list", "ornith-2bit" in shown and "bare" not in shown and "qwen4-2bit" not in shown, shown)
+        press(screen, "esc")
+        check("pick: escape clears what was typed", "bare" in screen.shown() and title in screen.shown(), screen.shown())
+        # Ultracode together with another model: the guard once took it for an effort the model remembered.
+        press(screen, "down")
+        press(screen, "tab", 2)
+        check("pick: ultracode is shown for the other model", re.search(r"Effort +★ auto +fast +\[ultracode\]", screen.shown()), screen.shown())
+        press(screen, "enter")
+        check("pick: ultracode picked with another model says that it is on", screen.wait_for("ultracode is on", 10), screen.shown())
+        time.sleep(3)
+        status = screen.row_with("Build")
+        check("pick: and it stays on", re.search(r"Build · ultracode.*ornith-2bit", status), status)
+
+        command(screen, "/modellist")
+        check("pick: the plain list is one command away", screen.wait_for("Select model", 10), screen.shown())
+        press(screen, "esc")
+        screen.gone_within("Select model")
+        command(screen, "/models")
+        check("pick: and the one screen is back after it", screen.wait_for(title), screen.shown())
+        press(screen, "esc")
+        screen.gone_within(title)
+        command(screen, "/themes")
+        check("pick: the theme list is still green-code's after a pick", screen.wait_for("standard", 10) and "opencode" not in screen.shown(), screen.shown())
+        press(screen, "esc")
+        command(screen, "/context")
+        check("pick: /context still opens its list", screen.wait_for("Project check", 10), screen.shown())
+        press(screen, "esc")
+        command(screen, "/effort")
+        check("pick: /effort still opens its list", screen.wait_for("No thinking first", 10), screen.shown())
+    finally:
+        screen.stop()
+
+    saved.unlink(missing_ok=True)
+    screen = Screen(folder, own, {}, rows=28, columns=46)
+    try:
+        screen.wait_for(CABLE)
+        command(screen, "/models")
+        check("pick, narrow: the screen opens", screen.wait_for(title), screen.shown())
+        shown = screen.shown()
+        check("pick, narrow: every model is listed", all(name in shown for name in ("qwen4-2bit", "ornith-2bit", "bare")), shown)
+        note = notes["qwen4-2bit"]["note"]
+        check("pick, narrow: what the model is for is under the list, whole",
+              note in re.sub(r"\s+", " ", shown) and not screen.row_with("★ recommended").endswith("…"), shown)
+        check("pick, narrow: the keys have two rows",
+              re.search(r"^  ↑↓ model · ←→ window · tab effort$", shown, re.M) and re.search(r"^  enter to use · esc to go back$", shown, re.M), shown)
+    finally:
+        screen.stop()
+
+
 def engine_version():
     if not shutil.which("opencode"):
         return ""
@@ -373,7 +520,7 @@ def main():
         only = sys.argv[1:]
         for part, call in {
             "cable": lambda: cable(folder, env, model), "classic": lambda: classic(folder, env), "no_face": lambda: no_face(folder, env),
-            "tight": lambda: tight(folder, env), "menu": lambda: menu(folder, env),
+            "tight": lambda: tight(folder, env), "menu": lambda: menu(folder, env), "pick": lambda: pick(folder, env),
         }.items():
             if not only or part in only:
                 call()

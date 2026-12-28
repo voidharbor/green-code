@@ -1,14 +1,19 @@
 /** @jsxImportSource @opentui/solid */
+import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import type { TuiPluginApi, TuiPluginModule } from "@opencode-ai/plugin/tui"
 import { useTerminalDimensions } from "@opentui/solid"
-import { createEffect, createMemo, createRoot, createSignal, For, Index, onCleanup, Show, untrack } from "solid-js"
+import { catchError, createEffect, createMemo, createRoot, createSignal, For, getOwner, Index, onCleanup, Show, untrack } from "solid-js"
 import {
   clean, createEffortWatch, createHostedWatch, effortChoices, fit, helperEffort, hintRow, lastUsage, move, nameRoom, nextValue, onMessageMs,
   parseAutoApprove, parseProjectCheck, parseVenice, readSetting, saveError, saveSetting, settingsFolder, stepsTo, valueColumn, visible, windowOf,
 } from "./config-state.mjs"
-import { contextSummary } from "./context-state.mjs"
+import { contextChoices, contextSummary, defaultModel } from "./context-state.mjs"
 import { lookFor, looks, mascotChoices, shortPath } from "./look-state.mjs"
+import {
+  effortFor, matching, optionLines, optionText, parseNotes, pickHints, pickModels, placeOf, recommendedEffort, stepIn, summary, windowFor,
+  windowName, wrapLines,
+} from "./pick-state.mjs"
 
 type Row = {
   name: string
@@ -243,6 +248,329 @@ function openEffort(api: TuiPluginApi, state: State) {
   ))
   // What ultracode costs is at the end of its line, and the usual width cuts it off.
   if (choices.values.includes(helperEffort)) api.ui.dialog.setSize("xlarge")
+}
+
+// ---- Model, window and effort on one screen ----
+
+type EngineStore = {
+  model: {
+    current: () => { providerID: string; modelID: string } | undefined
+    set: (model: { providerID: string; modelID: string }, options?: { recent?: boolean }) => void
+    variant: { current: () => string | undefined; set: (value: string | undefined) => void }
+  }
+}
+type PickRow = ReturnType<typeof pickModels>[number]
+
+// The engine keeps the picked model and effort in a store that plugins are not handed. A dialog
+// is drawn within that store's reach, so it is among what the dialog can see (1.18.34).
+function engineStore(): EngineStore | undefined {
+  let owner: any = getOwner()
+  while (owner && !owner.context) owner = owner.owner
+  const seen = owner?.context ?? {}
+  return Object.getOwnPropertySymbols(seen).map((id) => seen[id]).find((value) =>
+    typeof value?.model?.set === "function" && typeof value.model.current === "function" &&
+    typeof value.model.variant?.set === "function" && typeof value.model.variant.current === "function")
+}
+
+// One plain line per model. The file lies beside this one, where a server could put its own.
+function readNotes() {
+  try {
+    return parseNotes(readFileSync(new URL("./model-notes.json", import.meta.url), "utf8"))
+  } catch {
+    return {}
+  }
+}
+
+// For the model green-code starts on, the window is also kept for new chats. /context owns that
+// choice, so its code saves it. Answers what to add to the message.
+function keepWindow(api: TuiPluginApi, label: string) {
+  const choices = contextChoices(api.state)
+  if (choices.current === label || !choices.options.some((option) => option.value === label)) return ""
+  choices.pick(label)
+  return " New chats start with this window too."
+}
+
+// A fault in the screen would take the whole program down with it. The engine's own list is the
+// way out: whatever goes wrong while the screen is made, drawn again or a key is used, that list
+// opens. Not with an ErrorBoundary: the engine makes a dialog anew when one of those changes, and
+// the screen would be made and fail again without end.
+function Pick(props: { api: TuiPluginApi; state: State; plain: () => void }) {
+  let left = false
+  const leave = () => {
+    if (left) return
+    left = true
+    queueMicrotask(props.plain)
+  }
+  return catchError(() => <PickScreen api={props.api} state={props.state} leave={leave} />, leave) ?? <box />
+}
+
+function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void }) {
+  const { api, state } = props
+  const store = engineStore()
+  if (!store) {
+    // Not this engine's store: the engine's own list still knows how to pick.
+    props.leave()
+    return <box />
+  }
+  const size = useTerminalDimensions()
+  const theme = () => api.theme.current
+  const rows = pickModels(api.state.provider, defaultModel(api.state.config, api.state.provider), readNotes())
+  const inUse = store.model.current()
+  const used = placeOf(rows, inUse)
+  // With nothing picked the model decides, which the rows call auto.
+  const usedEffort = effortChoices(used?.window.variants, store.model.variant.current(), helpersReady)?.current
+  const [query, setQuery] = createSignal("")
+  const [at, setAt] = createSignal(used?.at ?? 0)
+  const [wantedWindow, setWantedWindow] = createSignal<string>()
+  const [wantedEffort, setWantedEffort] = createSignal<string>()
+  const [busy, setBusy] = createSignal(false)
+  const [problem, setProblem] = createSignal("")
+
+  const shown = createMemo(() => matching(rows, query()) as PickRow[])
+  const pointer = () => move(at(), 0, shown().length)
+  const row = () => shown()[pointer()] as PickRow | undefined
+  const isUsed = (candidate: PickRow | undefined) => Boolean(candidate && used && rows[used.at] === candidate)
+  const window = () => row() && windowFor(row(), wantedWindow(), inUse)
+  const efforts = () => effortChoices(window()?.variants, undefined, helpersReady)
+  const effort = () => effortFor(efforts(), wantedEffort(), isUsed(row()) ? usedEffort : undefined)
+
+  const mark = "★ recommended · "
+  const about = (entry: PickRow) => {
+    const own = entry.windows.find((window) => window.recommended)
+    const where = local.includes(entry.providerID) ? "" : `at ${entry.provider}`
+    return entry.note || [own?.size === undefined ? "" : `${windowName(own.size)} window`, where].filter(Boolean).join(", ")
+  }
+  const aboutLine = (entry: PickRow) => (entry.recommended ? mark : "") + about(entry)
+  const windowsOf = (entry: PickRow | undefined, picked: PickRow["windows"][number] | undefined) =>
+    (entry?.windows ?? []).filter((item) => item.size !== undefined).map((item) => ({
+      text: windowName(item.size!), on: item === picked, star: item.recommended,
+    }))
+  const effortsOf = (entry: PickRow | undefined) =>
+    effortChoices(entry?.windows.find((item) => item.recommended)?.variants, undefined, helpersReady)
+  const levelsOf = (choices: ReturnType<typeof effortChoices>, picked: string | undefined) =>
+    (choices?.values ?? []).map((value: string) => ({ text: value, on: value === picked, star: value === recommendedEffort(choices) }))
+
+  // On a narrow screen a row has no room for what the model is for. It is said under the list,
+  // and what a choice means goes on in the next row instead of being cut.
+  const wide = () => size().width >= 90
+  const optionRoom = () => size().width - 12
+  // The most rows each part needs for any model, so the rows below the list stay where they are
+  // while the pointer moves.
+  const windowRows = () => Math.max(1, ...rows.map((entry) => optionLines(windowsOf(entry, undefined), optionRoom()).length))
+  const effortRows = () => Math.max(1, ...rows.map((entry) => optionLines(levelsOf(effortsOf(entry), undefined), optionRoom()).length))
+  const aboutNeed = () => Math.max(1, ...rows.map((entry) => wrapLines(aboutLine(entry), size().width - 4, 3).length))
+  // The line, the title, the search field and the empty rows around the list take 6, the empty
+  // row before the keys 1, the keys 2 on a narrow screen.
+  const roomFor = (about: number, window: number, effort: number) =>
+    size().height - 7 - (about + 1) - windowRows() - window - effortRows() - effort - 2
+  // A short screen keeps the list: then each meaning gets one row.
+  const short = () => !wide() && roomFor(aboutNeed(), 3, 2) < Math.min(rows.length, 4)
+  const aboutRows = () => (wide() ? 0 : short() ? Math.min(2, aboutNeed()) : aboutNeed())
+  const meaningRows = (most: number) => (wide() || short() ? 1 : most)
+  const hints = () => (busy() ? ["one moment…"] : pickHints(size().width - 4, query() !== "", !wide()))
+  const height = () => Math.max(2, wide()
+    ? size().height - 7 - windowRows() - effortRows() - 3
+    : roomFor(aboutRows(), meaningRows(3), meaningRows(2)))
+  const listRows = () => Math.min(rows.length, height())
+  const view = createMemo((before: { start: number }) =>
+    windowOf(pointer(), shown().length, listRows(), before.start), { start: 0 })
+  const nameWidth = () => Math.min(Math.max(8, ...rows.map((entry) => [...entry.name].length)) + 3, wide() ? 34 : size().width - 10)
+  const windowNote = () => {
+    const picked = window()
+    if (!row() || !picked) return ""
+    const words = [picked.size === undefined ? "" : `${picked.size.toLocaleString("en-US")} tokens.`]
+    // The chat that is open moves with the pick, which /context never did.
+    if (isUsed(row()) && (picked.size ?? 0) < (used!.window.size ?? 0)) words.push("A longer chat is tidied up at once.")
+    if (row()!.windows.length === 1) words.push("The one window this model is offered in.")
+    else if (row()!.recommended) words.push(contextChoices(api.state).options.find((option) => option.value === picked.label)?.description ?? "")
+    return words.filter(Boolean).join(" ")
+  }
+  const effortNote = () => {
+    const choices = efforts()
+    return choices ? choices.notes[choices.values.indexOf(effort()!)] ?? "" : "This model has one effort."
+  }
+
+  const use = async () => {
+    const picked = row()
+    const pickedWindow = window()
+    const pickedEffort = effort()
+    if (!picked || !pickedWindow || busy()) return
+    setBusy(true)
+    let kept = ""
+    try {
+      store.model.set({ providerID: picked.providerID, modelID: pickedWindow.entry }, { recent: true })
+      // The guard for ultracode looks after every frame, and takes an effort that arrives together
+      // with another model for one the model remembered. So the model first, the effort after.
+      await new Promise((done) => setTimeout(done, nextFrameMs * 2))
+      if (pickedEffort !== undefined) {
+        if (pickedEffort === helperEffort) state.effortWatch.picked(performance.now())
+        store.model.variant.set(pickedEffort === "default" ? undefined : pickedEffort)
+      }
+      if (picked.recommended) kept = keepWindow(api, pickedWindow.label)
+    } catch {
+      // The model is in use by now. What can fail after it is the file for new chats.
+      kept = ` ${saveError}`
+    }
+    api.ui.dialog.clear()
+    // Ultracode has a message of its own.
+    if (pickedEffort !== helperEffort || kept) {
+      api.ui.toast({ variant: kept.includes(saveError) ? "error" : "info", message: summary(picked, pickedWindow, pickedEffort) + "." + kept, duration: onMessageMs })
+    }
+  }
+
+  const search = (text: string) => {
+    setQuery(text)
+    setAt(text ? 0 : Math.max(0, rows.indexOf(row() ?? rows[used?.at ?? 0])))
+  }
+  // Answers whether the key was used. Escape and ctrl+c are left to the program, which closes
+  // the screen and gives the keys back to the prompt box.
+  const press = (key: { name: string; sequence: string; ctrl: boolean; meta: boolean; shift: boolean; super?: boolean }) => {
+    if (busy()) return true
+    setProblem("")
+    if (key.ctrl && (key.name === "n" || key.name === "p")) return setAt(move(pointer(), key.name === "n" ? 1 : -1, shown().length)), true
+    if (key.ctrl || key.meta || key.super) return false
+    switch (key.name) {
+      case "escape":
+        if (!query()) return false
+        search("")
+        return true
+      case "up":
+      case "down":
+        setAt(move(pointer(), key.name === "up" ? -1 : 1, shown().length))
+        return true
+      case "pageup":
+      case "pagedown":
+        setAt(move(pointer(), key.name === "pageup" ? -listRows() : listRows(), shown().length))
+        return true
+      case "home":
+      case "end":
+        setAt(key.name === "home" ? 0 : move(shown().length, 0, shown().length))
+        return true
+      case "left":
+      case "right":
+        if (row() && window()) setWantedWindow(stepIn(row()!.windows.map((entry) => entry.label), window()!.label, key.name === "left" ? -1 : 1))
+        return true
+      case "tab":
+        if (efforts()) setWantedEffort(stepIn(efforts()!.values, effort()!, key.shift ? -1 : 1))
+        return true
+      case "return":
+        if (!row()) setProblem("No model is picked. Clear the search with esc.")
+        else void use()
+        return true
+      case "backspace":
+        search([...query()].slice(0, -1).join(""))
+        return true
+    }
+    if (!key.sequence || /\p{C}/u.test(key.sequence)) return false
+    search(query() + key.sequence)
+    return true
+  }
+  // Last in line, so everything else that listens for keys still hears them.
+  onCleanup(api.keymap.intercept("key", ({ event, consume }) => {
+    try {
+      if (press(event)) consume()
+    } catch {
+      props.leave()
+    }
+  }, { priority: -1 }))
+
+  const ModelRow = (rowProps: { row: PickRow; at: number }) => {
+    const pointed = () => rowProps.at === pointer()
+    const room = () => size().width - 8 - nameWidth() - (rowProps.row.recommended ? mark.length : 0)
+    return (
+      <box flexDirection="row" height={1} flexShrink={0}>
+        <text width={4} flexShrink={0} fg={pointed() ? theme().primary : theme().textMuted}>{pointed() ? "  ❯ " : "    "}</text>
+        <text width={2} flexShrink={0} fg={theme().primary}>{isUsed(rowProps.row) ? "● " : "  "}</text>
+        <text width={nameWidth()} flexShrink={0} fg={pointed() ? theme().primary : theme().text} wrapMode="none">
+          {fit(rowProps.row.name, nameWidth() - 2)}
+        </text>
+        <Show when={wide()} fallback={<Show when={rowProps.row.recommended}><text fg={theme().accent}>{"★"}</text></Show>}>
+          <Show when={rowProps.row.recommended}><text fg={theme().accent} wrapMode="none">{mark}</text></Show>
+          <text fg={theme().textMuted} wrapMode="none">{fit(about(rowProps.row), room())}</text>
+        </Show>
+      </box>
+    )
+  }
+
+  const Options = (optionProps: { name: string; values: { text: string; on: boolean; star: boolean }[]; rows: number }) => (
+    <box flexDirection="row" height={optionProps.rows} flexShrink={0} paddingLeft={2}>
+      <text width={8} flexShrink={0} fg={theme().text} wrapMode="none">{optionProps.name}</text>
+      <box flexDirection="column" flexShrink={0} height={optionProps.rows}>
+        <Show when={optionProps.values.length > 0} fallback={<text fg={theme().textMuted} wrapMode="none">—</text>}>
+          <For each={optionLines(optionProps.values, optionRoom())}>
+            {(line) => (
+              <box flexDirection="row" height={1} flexShrink={0}>
+                <For each={line}>
+                  {(value) => (
+                    <text fg={value.on ? theme().primary : theme().textMuted} flexShrink={0} wrapMode="none">
+                      <Show when={value.on} fallback={optionText(value)}><b>{optionText(value)}</b></Show>
+                    </text>
+                  )}
+                </For>
+              </box>
+            )}
+          </For>
+        </Show>
+      </box>
+    </box>
+  )
+  const Lines = (lineProps: { text: string; rows: number; indent: number }) => (
+    <box height={lineProps.rows} flexShrink={0} flexDirection="column" paddingLeft={lineProps.indent}>
+      <Index each={wrapLines(lineProps.text, size().width - lineProps.indent - 2, lineProps.rows)}>
+        {(line) => <text fg={theme().textMuted} flexShrink={0} wrapMode="none">{line()}</text>}
+      </Index>
+    </box>
+  )
+  const More = (moreProps: { text: string }) => (
+    <text fg={theme().textMuted} flexShrink={0} wrapMode="none">{`      ${moreProps.text}`}</text>
+  )
+
+  return (
+    // Over the whole screen, like the settings menu. See there for the whole rows.
+    <box position="absolute" alignSelf="center" top={-Math.round(size().height / 4)} width={size().width} height={size().height}
+      flexDirection="column" backgroundColor={theme().background}>
+      <text fg={theme().text} flexShrink={0} wrapMode="none">{"▔".repeat(size().width)}</text>
+      <box height={1} flexShrink={0} paddingLeft={2}>
+        <text fg={theme().text} wrapMode="none"><b>Model, window and effort</b></text>
+      </box>
+      <box height={1} flexShrink={0} />
+      <box flexDirection="row" height={1} flexShrink={0} paddingLeft={2}>
+        <text fg={theme().accent} width={2} flexShrink={0}>{"⌕"}</text>
+        <Show when={query()} fallback={<text fg={theme().textMuted} wrapMode="none">Type to search the models…</text>}>
+          <text fg={theme().text} wrapMode="none">{query()}</text>
+          <text bg={theme().text}>{" "}</text>
+        </Show>
+      </box>
+      <box height={1} flexShrink={0} />
+      <box height={listRows()} flexShrink={0} flexDirection="column">
+        <Show when={view().start > 0}><More text={`↑ ${view().start} more`} /></Show>
+        <Index each={shown().slice(view().start, view().end)}>
+          {(entry, index) => <ModelRow row={entry()} at={view().start + index} />}
+        </Index>
+        <Show when={view().more > 0}><More text={`↓ ${view().more} more`} /></Show>
+        <Show when={shown().length === 0}>
+          <More text={fit(rows.length ? `No model has "${query()}" in its name or its note.` : "No models are listed.", size().width - 8)} />
+        </Show>
+      </box>
+      <box height={1} flexShrink={0} />
+      <Show when={!wide()}>
+        <Lines text={row() ? aboutLine(row()!) : ""} rows={aboutRows()} indent={2} />
+        <box height={1} flexShrink={0} />
+      </Show>
+      <Options name="Window" values={windowsOf(row(), window())} rows={windowRows()} />
+      <Lines text={windowNote()} rows={meaningRows(3)} indent={10} />
+      <Options name="Effort" values={levelsOf(efforts(), effort())} rows={effortRows()} />
+      <Lines text={effortNote()} rows={meaningRows(2)} indent={10} />
+      <box height={1} flexShrink={0} />
+      <Index each={problem() ? [problem()] : hints()}>
+        {(line) => (
+          <text fg={problem() ? theme().error : theme().textMuted} flexShrink={0} wrapMode="none">
+            {`  ${fit(line(), size().width - 2)}`}
+          </text>
+        )}
+      </Index>
+    </box>
+  )
 }
 
 // Runs one of the program's own commands. Most of them open a list or close every dialog when
@@ -765,6 +1093,34 @@ export default {
     })
     applyNotices(api)
     guardEffort(api, state)
+    // The engine's command for its model list, taken over: its key, its place in the list of
+    // commands and the word /models now open the one screen. Giving it back for a moment is how
+    // the engine's own list is still reached, by a command of its own and when the screen cannot work.
+    // The engine registers its commands again when a model is picked, and the newest of two with
+    // one name wins. The priority keeps this one in front for good.
+    let giveBack = () => {}
+    const plainList = () => {
+      giveBack()
+      api.ui.dialog.clear()
+      api.keymap.dispatchCommand("model.list")
+      takeModelList()
+    }
+    const takeModelList = () => {
+      giveBack = api.keymap.registerLayer({
+        priority: 1,
+        commands: [{
+          namespace: "palette",
+          name: "model.list",
+          title: "Switch model",
+          desc: "Model, window and effort on one screen",
+          category: "Agent",
+          slashName: "models",
+          slashAliases: ["mo", "model"],
+          run: () => api.ui.dialog.replace(() => <Pick api={api} state={state} plain={plainList} />),
+        }],
+      })
+    }
+    takeModelList()
     api.keymap.registerLayer({
       commands: [{
         namespace: "palette",
@@ -794,6 +1150,14 @@ export default {
         category: "green-code",
         slashName: "effort",
         run: () => openEffort(api, state),
+      }, {
+        namespace: "palette",
+        name: "green-code.models",
+        title: "Plain model list",
+        desc: "The list of models alone, without windows and effort",
+        category: "green-code",
+        slashName: "modellist",
+        run: plainList,
       }],
     })
   },

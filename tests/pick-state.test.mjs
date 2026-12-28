@@ -1,0 +1,194 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { test } from "node:test"
+import { effortChoices } from "../config-state.mjs"
+import {
+  effortFor, matching, optionLines, optionText, parseNotes, pickHints, pickModels, placeOf, recommendedEffort, stepIn, summary, windowFor,
+  windowName, wrapLines,
+} from "../pick-state.mjs"
+
+const efforts = { auto: {}, fast: {}, ultracode: {} }
+const model = (id, context, variants = efforts) => ({ id, name: id, limit: { context }, variants })
+const providers = [
+  {
+    id: "home", name: "Home", models: Object.fromEntries([
+      model("small", 65536), model("big-64k", 65536), model("big", 131072), model("big-256k", 262144), model("odd-64k", 65536),
+    ].map((entry) => [entry.id, entry])),
+  },
+  { id: "away", name: "Away", models: { big: model("big", 200000, undefined) } },
+]
+const notes = { big: "Good at long jobs.", small: "Quick." }
+const rows = pickModels(providers, "home/big", notes)
+const [big, small, odd, away] = rows
+
+test("every model is listed once, and the one green-code starts on comes first", () => {
+  assert.deepEqual(rows.map((row) => `${row.providerID}/${row.id}`), ["home/big", "home/small", "home/odd-64k", "away/big"])
+  assert.deepEqual(rows.map((row) => row.recommended), [true, false, false, false])
+})
+
+test("an entry named after a model and a size is a window of that model", () => {
+  assert.deepEqual(big.windows.map((window) => [window.entry, window.label, window.size]),
+    [["big-64k", "64k", 65536], ["big", "default", 131072], ["big-256k", "256k", 262144]])
+  assert.deepEqual(big.windows.map((window) => window.recommended), [false, true, false])
+})
+
+test("without that model in the list, such an entry is a model of its own", () => {
+  assert.equal(odd.id, "odd-64k")
+  assert.deepEqual(odd.windows.map((window) => window.label), ["default"])
+})
+
+test("a window belongs to the model of the same provider only", () => {
+  assert.deepEqual(away.windows.map((window) => window.entry), ["big"])
+  assert.equal(away.provider, "Away")
+})
+
+test("a model carries its note, and none is an empty line", () => {
+  assert.equal(big.note, "Good at long jobs.")
+  assert.equal(odd.note, "")
+})
+
+test("names from outside lose what a terminal would act on", () => {
+  const [row] = pickModels([{ id: "p", name: "P\x1b[2J", models: { m: { id: "m", name: "M\x07odel", limit: { context: 1024 } } } }])
+  assert.equal(row.provider, "P[2J")
+  assert.equal(row.name, "Model")
+})
+
+test("a model without a size is still listed, with the one window it has", () => {
+  const [row] = pickModels([{ id: "p", models: { m: { id: "m", name: "m" } } }])
+  assert.deepEqual(row.windows, [{ entry: "m", label: "default", size: undefined, recommended: true, variants: undefined }])
+})
+
+test("no providers, no rows", () => {
+  assert.deepEqual(pickModels(undefined), [])
+  assert.deepEqual(pickModels([]), [])
+})
+
+test("a window is named the way people say it", () => {
+  assert.equal(windowName(131072), "128K")
+  assert.equal(windowName(65536), "64K")
+  assert.equal(windowName(200000), "200,000")
+})
+
+test("notes are plain lines: cut short, on one line, with nothing a terminal acts on", () => {
+  const long = "a".repeat(200)
+  const read = parseNotes(JSON.stringify({
+    one: { note: "  Good\n at\tcoding.\x1b[31m  " }, two: "A plain line works too.", three: { note: long },
+    four: { note: 7 }, five: {}, six: { note: "   " }, seven: null,
+  }))
+  assert.deepEqual(Object.keys(read), ["one", "two", "three"])
+  assert.equal(read.one, "Good at coding.[31m")
+  assert.equal(read.two, "A plain line works too.")
+  assert.equal(read.three.length, 80)
+})
+
+test("a file that is no table of notes gives none", () => {
+  for (const text of ["", "not json", "[]", "7", "null", '"text"']) assert.deepEqual(parseNotes(text), {})
+})
+
+test("the notes in the repo are read whole, one for a model the config lists", () => {
+  const shipped = parseNotes(readFileSync(new URL("../model-notes.json", import.meta.url), "utf8"))
+  const config = JSON.parse(readFileSync(new URL("../opencode.json", import.meta.url), "utf8"))
+  const written = JSON.parse(readFileSync(new URL("../model-notes.json", import.meta.url), "utf8"))
+  assert.deepEqual(Object.keys(shipped), Object.keys(written))
+  for (const [name, entry] of Object.entries(written)) assert.equal(shipped[name], entry.note, name)
+  for (const id of Object.keys(config.provider.ollama.models)) {
+    if (!/-[0-9]{1,4}k$/.test(id)) assert.ok(shipped[id], `a note for ${id}`)
+  }
+})
+
+test("typing narrows the list by name, note or provider", () => {
+  assert.deepEqual(matching(rows, "").length, 4)
+  assert.deepEqual(matching(rows, " SMALL ").map((row) => row.id), ["small"])
+  // A note goes by the model's name, wherever it runs.
+  assert.deepEqual(matching(rows, "long jobs").map((row) => `${row.providerID}/${row.id}`), ["home/big", "away/big"])
+  assert.deepEqual(matching(rows, "away").map((row) => row.providerID), ["away"])
+  assert.deepEqual(matching(rows, "nothing like it"), [])
+})
+
+test("the model in use is found by its entry, a window of it too", () => {
+  assert.deepEqual(placeOf(rows, { providerID: "home", modelID: "big-64k" }), { at: 0, window: big.windows[0] })
+  assert.equal(placeOf(rows, { providerID: "away", modelID: "big" }).at, 3)
+  assert.equal(placeOf(rows, { providerID: "home", modelID: "gone" }), undefined)
+  assert.equal(placeOf(rows, undefined), undefined)
+})
+
+test("the window shown is the chosen one, else the one in use, else the recommended one", () => {
+  const inUse = { providerID: "home", modelID: "big-64k" }
+  assert.equal(windowFor(big, "256k", inUse).entry, "big-256k")
+  assert.equal(windowFor(big, undefined, inUse).entry, "big-64k")
+  assert.equal(windowFor(big, "512k", inUse).entry, "big-64k")
+  assert.equal(windowFor(big, undefined, undefined).entry, "big")
+  // The same entry name at another provider is not the model in use.
+  assert.equal(windowFor(away, undefined, { providerID: "home", modelID: "big" }).entry, "big")
+  assert.equal(windowFor(small, "64k", inUse).entry, "small")
+})
+
+test("the recommended effort lets the model decide", () => {
+  assert.equal(recommendedEffort(effortChoices(efforts, undefined)), "auto")
+  assert.equal(recommendedEffort(effortChoices({ low: {}, high: {} }, undefined)), "default")
+  assert.equal(recommendedEffort(undefined), undefined)
+})
+
+test("the effort shown is the chosen one, else the one in use, else the recommended one", () => {
+  const choices = effortChoices(efforts, "fast")
+  assert.equal(effortFor(choices, "ultracode", "fast"), "ultracode")
+  assert.equal(effortFor(choices, undefined, "fast"), "fast")
+  assert.equal(effortFor(choices, undefined, undefined), "auto")
+  assert.equal(effortFor(choices, "max", undefined), "auto")
+  assert.equal(effortFor(undefined, "fast", "fast"), undefined)
+  // Without a helper ultracode is not offered, so it cannot be shown.
+  assert.equal(effortFor(effortChoices(efforts, "ultracode", false), "ultracode", "ultracode"), "auto")
+})
+
+test("left and right go round", () => {
+  const values = ["a", "b", "c"]
+  assert.equal(stepIn(values, "a", 1), "b")
+  assert.equal(stepIn(values, "c", 1), "a")
+  assert.equal(stepIn(values, "a", -1), "c")
+  assert.equal(stepIn(values, "gone", 1), "b")
+  assert.equal(stepIn([], "a", 1), "a")
+})
+
+test("the message after a pick names all three", () => {
+  assert.equal(summary(big, big.windows[1], "auto"), "big · 128K · auto")
+  assert.equal(summary(big, big.windows[0], undefined), "big · 64K")
+  assert.equal(summary(pickModels([{ id: "p", models: { m: { id: "m", name: "m" } } }])[0], undefined, undefined), "m")
+})
+
+test("the picked choice is in brackets and the recommended one has a star", () => {
+  assert.equal(optionText({ text: "128K", on: true, star: true }), "[★ 128K] ")
+  assert.equal(optionText({ text: "64K", on: false, star: false }), " 64K  ")
+  assert.equal(optionText({ text: "auto", on: false, star: true }), " ★ auto  ")
+  // Picked or not, a choice takes the same room, so the row does not move under the pointer.
+  assert.equal(optionText({ text: "fast", on: true, star: false }).length, optionText({ text: "fast", on: false, star: false }).length)
+})
+
+test("choices that do not fit side by side go on in the next row", () => {
+  const values = ["low", "medium", "high", "auto", "fast", "ultracode"].map((text) => ({ text, on: false, star: text === "auto" }))
+  const names = (room) => optionLines(values, room).map((line) => line.map((value) => value.text).join(" "))
+  assert.deepEqual(names(100), ["low medium high auto fast ultracode"])
+  assert.deepEqual(names(24), ["low medium high", "auto fast", "ultracode"])
+  assert.deepEqual(names(34), ["low medium high auto", "fast ultracode"])
+  // A choice wider than the row still gets a row of its own.
+  assert.deepEqual(names(2).length, 6)
+  assert.deepEqual(optionLines([], 40), [[]])
+})
+
+test("a text goes on at the next word, and a cut one says so", () => {
+  const text = "131,072 tokens. The window green-code uses unless you pick another. No reload."
+  assert.deepEqual(wrapLines(text, 100, 3), [text])
+  assert.deepEqual(wrapLines(text, 34, 3), ["131,072 tokens. The window", "green-code uses unless you pick", "another. No reload."])
+  assert.deepEqual(wrapLines(text, 34, 2), ["131,072 tokens. The window", "green-code uses unless you pick…"])
+  assert.deepEqual(wrapLines(text, 34, 1), ["131,072 tokens. The window…"])
+  for (const line of wrapLines(text, 20, 2)) assert.ok(line.length <= 20, line)
+  assert.deepEqual(wrapLines("", 20, 2), [])
+  assert.deepEqual(wrapLines("  two   spaces  ", 20, 2), ["two spaces"])
+})
+
+test("the keys never give way to what the marks mean", () => {
+  const [all] = pickHints(120, false, false)
+  assert.equal(all, "↑↓ model · ←→ window · tab effort · enter to use · esc to go back · ● in use · ★ recommended")
+  assert.deepEqual(pickHints(70, false, false), ["↑↓ model · ←→ window · tab effort · enter to use · esc to go back"])
+  assert.deepEqual(pickHints(42, false, true), ["↑↓ model · ←→ window · tab effort", "enter to use · esc to go back"])
+  assert.deepEqual(pickHints(42, true, true)[1], "enter to use · esc to clear")
+})

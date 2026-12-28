@@ -989,7 +989,10 @@ export default {
     })
 
     // A command of the same name takes the place of the program's, with its key and its slash word.
+    // The program registers its own again when a model is picked, and the newest of two wins, so
+    // the priority is what keeps this one in front.
     api.keymap.registerLayer({
+      priority: 1,
       commands: [{
         namespace: "palette",
         name: "theme.switch",

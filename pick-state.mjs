@@ -1,0 +1,180 @@
+// The rules of the one screen for model, window and effort, kept apart from the drawing so they
+// can be tested without a terminal.
+import { clean } from "./config-state.mjs"
+
+const windowLabel = /^[0-9]{1,4}k$/
+const noteSigns = 80
+
+// Some letters take two places on the screen. The engine runs on Bun, which can count them;
+// the tests run on Node, which cannot.
+const cells = globalThis.Bun?.stringWidth ?? ((text) => [...text].length)
+
+// model-notes.json says in one plain line what a model is for. The file may come from a server
+// one day, so nothing in it is trusted: a line is text, cut short, and never more than that.
+export function parseNotes(text) {
+  let table
+  try {
+    table = JSON.parse(text)
+  } catch {
+    return {}
+  }
+  if (!table || typeof table !== "object" || Array.isArray(table)) return {}
+  const notes = {}
+  for (const [name, entry] of Object.entries(table)) {
+    const note = typeof entry === "string" ? entry : entry?.note
+    if (typeof note !== "string") continue
+    const line = clean(note.replace(/\s+/g, " ")).trim()
+    if (line) notes[name] = [...line].slice(0, noteSigns).join("")
+  }
+  return notes
+}
+
+// 131,072 tokens are "128K", the name people know a window by.
+export function windowName(size) {
+  return size % 1024 === 0 ? `${size / 1024}K` : size.toLocaleString("en-US")
+}
+
+function windowSize(model) {
+  const size = Number(model?.limit?.context)
+  return Number.isInteger(size) && size > 0 ? size : undefined
+}
+
+// Every model once, with the windows it can be had in. An entry named MODEL-64k is a window of
+// MODEL when MODEL is listed too, the way the launcher and /context name them. The model
+// green-code starts on comes first and is the recommended one, and its own entry is the
+// recommended window of every model.
+export function pickModels(providers, defaultModel = "", notes = {}) {
+  const rows = []
+  for (const provider of providers ?? []) {
+    const models = provider.models ?? {}
+    const windowOf = (id) => {
+      const cut = id.lastIndexOf("-")
+      const base = cut > 0 && windowLabel.test(id.slice(cut + 1)) ? id.slice(0, cut) : ""
+      return base && models[base] ? { base, label: id.slice(cut + 1) } : undefined
+    }
+    for (const [id, model] of Object.entries(models)) {
+      if (windowOf(id)) continue
+      const windows = [{ entry: id, label: "default", size: windowSize(model), recommended: true, variants: model.variants }]
+      for (const [other, entry] of Object.entries(models)) {
+        const window = windowOf(other)
+        if (window?.base !== id) continue
+        windows.push({ entry: other, label: window.label, size: windowSize(entry), recommended: false, variants: entry.variants })
+      }
+      rows.push({
+        providerID: provider.id,
+        provider: clean(String(provider.name ?? provider.id)),
+        id,
+        name: clean(String(model.name ?? id)),
+        note: notes[id] ?? "",
+        recommended: `${provider.id}/${id}` === defaultModel,
+        windows: windows.filter((window) => window.size !== undefined || window.entry === id).sort((a, b) => (a.size ?? 0) - (b.size ?? 0)),
+      })
+    }
+  }
+  // Stable: the rest stays in the order the server gave.
+  return rows.sort((a, b) => Number(b.recommended) - Number(a.recommended))
+}
+
+// What is typed narrows the list by name, by what the model is for and by where it runs.
+export function matching(rows, query) {
+  const wanted = query.trim().toLowerCase()
+  if (!wanted) return rows
+  return rows.filter((row) => [row.name, row.id, row.note, row.provider].some((text) => text.toLowerCase().includes(wanted)))
+}
+
+// Where the model in use is: its row, and the window it runs in.
+export function placeOf(rows, inUse) {
+  for (const [at, row] of rows.entries()) {
+    if (row.providerID !== inUse?.providerID) continue
+    const window = row.windows.find((window) => window.entry === inUse.modelID)
+    if (window) return { at, window }
+  }
+}
+
+// The window shown for a model: what the person chose on this screen if the model has it, else
+// the one in use when this is the model in use, else the recommended one.
+export function windowFor(row, chosen, inUse) {
+  return row.windows.find((window) => window.label === chosen)
+    ?? (row.providerID === inUse?.providerID ? row.windows.find((window) => window.entry === inUse.modelID) : undefined)
+    ?? row.windows.find((window) => window.recommended)
+    ?? row.windows[0]
+}
+
+// No effort was ever measured for one model against another, so the recommended one is the same
+// for all: the model decides for itself. `choices` is what effortChoices answers.
+export function recommendedEffort(choices) {
+  return choices?.values.includes("auto") ? "auto" : choices?.values[0]
+}
+
+// The same for the effort. `current` is the effort of the model in use, and nothing for any other.
+export function effortFor(choices, chosen, current) {
+  if (!choices) return
+  if (choices.values.includes(chosen)) return chosen
+  return choices.values.includes(current) ? current : recommendedEffort(choices)
+}
+
+// Left and right, and round at the ends.
+export function stepIn(values, current, by) {
+  if (values.length === 0) return current
+  const at = values.indexOf(current)
+  return values[(Math.max(at, 0) + by + values.length) % values.length]
+}
+
+// What the message says after a pick.
+export function summary(row, window, effort) {
+  return [row.name, window?.size === undefined ? "" : windowName(window.size), effort ?? ""].filter(Boolean).join(" · ")
+}
+
+// One choice of the window row or the effort row as it is drawn: the picked one in brackets, the
+// recommended one with a star.
+export function optionText({ text, on, star }) {
+  const word = (star ? "★ " : "") + text
+  return on ? `[${word}] ` : ` ${word}  `
+}
+
+// The choices side by side, going on in the next row when one does not fit.
+export function optionLines(values, room) {
+  const lines = [[]]
+  let used = 0
+  for (const value of values) {
+    const wide = cells(optionText(value))
+    if (used > 0 && used + wide > room) {
+      lines.push([])
+      used = 0
+    }
+    lines.at(-1).push(value)
+    used += wide
+  }
+  return lines
+}
+
+// A text in rows of `room` places that go on at the next word, no more than `most` of them.
+// What does not fit ends in a mark, so a cut sentence is not taken for a whole one.
+export function wrapLines(text, room, most) {
+  const lines = []
+  let line = ""
+  for (const word of text.split(" ").filter(Boolean)) {
+    if (line && cells(line) + 1 + cells(word) > room) {
+      lines.push(line)
+      line = word
+    } else {
+      line = line ? `${line} ${word}` : word
+    }
+  }
+  if (line) lines.push(line)
+  if (lines.length <= most) return lines
+  const kept = lines.slice(0, most)
+  const last = [...kept[most - 1]]
+  while (last.length && cells(last.join("")) > room - 1) last.pop()
+  kept[most - 1] = last.join("").trimEnd() + "…"
+  return kept
+}
+
+// The keys of the screen. They never give way to what the two marks mean: that is said only
+// where a whole row has room for both. A narrow screen gets the keys in two rows.
+export function pickHints(room, searching, twoRows) {
+  const keys = ["↑↓ model", "←→ window", "tab effort", "enter to use", searching ? "esc to clear" : "esc to go back"]
+  if (twoRows) return [keys.slice(0, 3).join(" · "), keys.slice(3).join(" · ")]
+  const all = [...keys, "● in use", "★ recommended"].join(" · ")
+  return [cells(all) <= room ? all : keys.join(" · ")]
+}
