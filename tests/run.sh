@@ -282,6 +282,29 @@ $local_env" "$(recorded)"
 launch '' run 'fix the test' --model x
 same 'run' "args: [run] [--auto] [fix the test] [--model] [x]
 $local_env" "$(recorded)"
+# A window a person picked is named here too, from the config in the green-code folder. Its
+# default model, and the largest window that config holds for it:
+python3 - "$repo" <<'PYTHON' > "$box/family"
+import json, sys
+config = json.load(open(sys.argv[1] + "/opencode.json"))
+default = config["model"].split("/", 1)[1]
+models = config["provider"]["ollama"]["models"]
+family = [name for name, model in models.items() if name == default or model.get("id") == default]
+print(default, max(models[name]["limit"]["context"] for name in family))
+PYTHON
+read -r family_default family_served < "$box/family"
+mkdir -p "$settings"
+printf '64k\n' > "$settings/context"
+launch '' run hello
+same 'local way, context 64k: a new chat starts on that entry' \
+    "{\"enabled_providers\": [\"ollama\"], \"model\": \"ollama/$family_default-64k\"}" "$(cat "$record-pin")"
+# The usual window is the model itself, and a window this config does not hold is not named.
+for label in 128k 256k; do
+    printf '%s\n' "$label" > "$settings/context"
+    launch '' run hello
+    same "local way, context $label: nothing is named" '{"enabled_providers": ["ollama"]}' "$(cat "$record-pin")"
+done
+rm -rf "$settings" "$record-pin"
 
 echo 'Who started it'
 # agent_seen [NAME=VALUE ...]: the name the launcher passes on when started that way.
@@ -1628,6 +1651,22 @@ for name, model in local["provider"]["ollama"]["models"].items():
     assert model["limit"] == {"context": window, "input": window, "output": limit["output"]}, name
 PYTHON
 same 'the local config gives an answer the same room as the signed-in one' 0 "$?"
+# The machine that runs Ollama has no list from a server, so its config holds by hand what
+# make_config would write for its default model: the usual window, a small one and the whole one.
+python3 - "$repo" "$family_default" "$(config "$family_default" "$family_default" "$family_served")" <<'PYTHON'
+import json, sys
+local = json.load(open(sys.argv[1] + "/opencode.json"))["provider"]["ollama"]["models"]
+default = sys.argv[2]
+signed_in = json.loads(sys.argv[3])["provider"]["deepthought"]["models"]
+shape = lambda models: {name: (model.get("id"), model["limit"]) for name, model in models.items()
+                        if name == default or model.get("id") == default}
+assert shape(local) == shape(signed_in), (shape(local), shape(signed_in))
+for name, model in local.items():
+    # Only the default model has windows of its own, and each asks the server for that model.
+    assert model.get("id") in (None, default), name
+    assert model.get("id") is None or name.startswith(default + "-"), name
+PYTHON
+same 'the local config holds the same windows of its default model as a signed-in one would' 0 "$?"
 
 echo 'The rules for the model'
 python3 - "$repo" <<'PYTHON'

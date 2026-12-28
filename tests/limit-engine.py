@@ -107,21 +107,31 @@ def main():
             "OPENCODE_CONFIG": str(folder / "opencode.json"), "OPENCODE_CONFIG_DIR": str(folder / "kit"),
         }
 
-        def run(limit, script, as_run=True):
-            """The chat requests, the summary requests, how each step ended, and the finished run."""
+        def run(limit, script, as_run=True, window_of=None):
+            """The chat requests, the summary requests, how each step ended, and the finished run.
+
+            With window_of, the model is an entry of green-code's own for a window of that model,
+            and the start names it the way the launcher does for a window a person picked.
+            """
+            models = {"stub": {"name": "Stub", "tool_call": True, "limit": limit}}
+            started = dict(env)
+            if window_of:
+                models = {window_of: {"name": "Stub", "tool_call": True, "limit": {**limit, "context": 1, "input": 1}},
+                          "stub": {"id": window_of, **models["stub"]}}
+                started["OPENCODE_CONFIG_CONTENT"] = json.dumps({"enabled_providers": ["ollama"], "model": "ollama/stub"})
             (folder / "opencode.json").write_text(json.dumps({
                 "$schema": "https://opencode.ai/config.json", "compaction": ours["compaction"],
                 "plugin": [str(REPO / "local-sampling.mjs")],
-                "enabled_providers": ["ollama"], "model": "ollama/stub", "small_model": "ollama/stub",
+                "enabled_providers": ["ollama"], "model": f"ollama/{window_of or 'stub'}", "small_model": "ollama/stub",
                 "provider": {"ollama": {"name": "Own", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": model.address},
-                                        "models": {"stub": {"name": "Stub", "tool_call": True, "limit": limit}}}},
+                                        "models": models}},
             }))
             model.requests.clear()
             model.script = list(script)
             # The launcher hands the engine its own process number in this way, with exec.
             start = 'export GREEN_CODE_RUN=$$; exec "$@"' if as_run else 'export GREEN_CODE_RUN=1; exec "$@"'
             done = subprocess.run(["sh", "-c", start, "sh", "opencode", "run", "--auto", "--format", "json", "say hello"],
-                                  cwd=folder / "project", env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=180)
+                                  cwd=folder / "project", env=started, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=180)
             chats = [body for body in model.requests if body.get("tools")]
             summaries = [body for body in model.requests if "Here is the conversation so far" in json.dumps(body["messages"][-1])]
             ends = [json.loads(line)["part"].get("reason") for line in done.stdout.splitlines() if '"step_finish"' in line]
@@ -139,6 +149,26 @@ def main():
                   f"{ends} {len(summaries)} {done.stderr[-600:]}")
             chats, summaries, ends, done = run(limit, [("tool_calls", edge - 50, 50), ("stop", 200, 5), ("stop", 200, 5)])
             check(f"{label}: at {edge} it is shortened", len(summaries) == 1, f"{ends} {len(summaries)} {done.stderr[-600:]}")
+
+        # A window of a model as an entry of green-code's own: the server is asked for the model
+        # itself, so nothing is loaded there, and the chat is shortened by the entry's own window.
+        entries = ours["provider"]["ollama"]["models"]
+        for name, entry in sorted(entries.items()):
+            if "id" not in entry:
+                continue
+            window = entry["limit"]["context"]
+            edge = window - reserve
+            check(f"{name}: it is a window of a model that the list holds", entry["id"] in entries and "id" not in entries[entry["id"]],
+                  entry["id"])
+            chats, summaries, ends, done = run(entry["limit"], [("tool_calls", edge - 51, 50), ("stop", 200, 5)], window_of=entry["id"])
+            check(f"{name}: the server is asked for {entry['id']}", bool(chats) and {body.get("model") for body in chats} == {entry["id"]},
+                  [body.get("model") for body in chats] + [done.stderr[-400:]])
+            check(f"{name}: a chat one token under {edge} goes on as it is", ends == ["tool-calls", "stop"] and not summaries,
+                  f"{ends} {len(summaries)} {done.stderr[-600:]}")
+            chats, summaries, ends, done = run(entry["limit"], [("tool_calls", edge - 50, 50), ("stop", 200, 5), ("stop", 200, 5)],
+                                               window_of=entry["id"])
+            check(f"{name}: at {edge} it is shortened, by its own window and not the model's", len(summaries) == 1,
+                  f"{ends} {len(summaries)} {done.stderr[-600:]}")
 
         # Nothing here stops this. It is why the answer limit must be far above what an answer needs.
         limit = next(iter(limits.values()))

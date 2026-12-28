@@ -48,6 +48,25 @@
           "reasoning": true,
           "temperature": true,
           "limit": {
+            "context": 131072,
+            "input": 131072,
+            "output": 32000
+          },
+          "variants": {
+            "auto": {},
+            "fast": {
+              "reasoningEffort": "none"
+            },
+            "ultracode": {}
+          }
+        },
+        "qwen4-2bit-64k": {
+          "id": "qwen4-2bit",
+          "name": "Qwen4 35B 2-bit 64k (local)",
+          "tool_call": true,
+          "reasoning": true,
+          "temperature": true,
+          "limit": {
             "context": 65536,
             "input": 65536,
             "output": 32000
