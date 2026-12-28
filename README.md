@@ -88,7 +88,8 @@ It runs with `--auto` here too: the model edits files and runs commands on your 
 | `claude-import.py` | `green-code import`. Needs Python 3. |
 | `rules.md` | What the model is told in every chat: how to write the code and how to hand the work over. See "Rules the model follows". |
 | `AGENTS.md` | For a coding agent that changes green-code itself: how to test and what not to break. |
-| `local-sampling.mjs` | Sends temperature 0.7 and top_p 0.8 with every request to the Ollama models, on this machine or on the server. Ollama's OpenAI-compatible endpoint needs them on each request. For a model that is not green-code's own, it takes the text about your Claude memory notes out of what is sent. In `green-code run` it also prints one line on the error output when the last answer was cut off at its size limit. |
+| `local-sampling.mjs` | Sends temperature 0.7 and top_p 0.8 with every request to the Ollama models, on this machine or on the server. Ollama's OpenAI-compatible endpoint needs them on each request. For a model that is not green-code's own, it takes the text about your Claude memory notes out of what is sent. In `green-code run` it also prints one line on the error output when the last answer was cut off at its size limit. It stops a model that runs in a circle, on the count that `loop-guard.mjs` keeps. |
+| `loop-guard.mjs` | Counts what one request does and says when the model runs in a circle: the same command again and again, step after step without an end, or the same thought over and over. See "When the model runs in a circle". |
 | `install.sh` | Sets up OpenCode 1.18.34, green-code and the `green-code` command on a Mac or Linux computer, then starts the sign-in. |
 | `tests/` | `bash tests/run.sh` checks the launcher against a fake server. It needs Python 3. |
 
@@ -234,6 +235,39 @@ green-code run "Add a --json flag to report.py and a test for it"
 - The launcher tells the model server who started it, in the header `X-Green-Code-Agent`: the name in `GREEN_CODE_AGENT` if you set one, `codex`, `gemini` or `claude-code` when one of those started it, `green-code` when its own model did, otherwise `person` or `program`. It is a label for the server's screens and log, not a permission.
 - Give it one task with a clear end. The models hold 32,000 to 65,000 tokens, so a task that needs many large files read at once does not fit.
 - It edits files and runs commands without asking. Commit your work first, and read the diff when it is done.
+- A model that runs in a circle is stopped, and the run says so in one line on the error output. The next section lists the lines.
+
+## When the model runs in a circle
+
+A local model sometimes repeats itself. It runs one command again and again, takes step after step without an end, or thinks the same thought over and over. The engine does not stop that, so green-code counts what one request does and steps in:
+
+| What the model does | What green-code does |
+|---|---|
+| Runs the same command 3 times in a row and gets the same result each time | Puts a note under the third result. From the fourth time the command is not run, and the model reads that in its place. The tenth stops the model. |
+| Runs the same command 6 times in a row, whatever it gives | Puts a note under every result from the sixth. No command is left out. The twentieth stops the model. |
+| Reaches step 120 of one request | Puts one note under the next result. From step 150 no command runs, and the model is told to answer in text. A model that still asks for commands at step 153 is stopped. |
+| Thinks the same 1 to 8 lines 8 times in a row | Stops the model. |
+
+The same command means the same tool with the same input. A command that fails the same way each time counts as the same result. Any other command in between starts the count again. So does every new request, and every chat has its own count, a subagent's too.
+
+A stopped model ends the request at once. `green-code run` then ends with a status that is not 0 and prints one of these lines on the error output:
+
+```
+green-code stopped the model: the same command gave the same result 10 times in a row. The work is not finished.
+green-code stopped the model: it ran the same command 20 times in a row. The work is not finished.
+green-code stopped the model: it went on asking for commands after the limit of 150 steps. The work is not finished.
+green-code stopped the model: its thinking repeated the same lines 8 times in a row. The work is not finished.
+```
+
+The same line is written into the chat, so the next request in that chat reads why the last one ended, and a person at the full screen sees it. There is no hand-off note.
+
+Reaching the limit of steps prints this line and does not end the run by itself. A model that then answers in text finishes with status 0:
+
+```
+green-code stopped running commands: the model reached the limit of 150 steps for one request. Ask again for what is left.
+```
+
+The guard cannot make a job succeed. It turns a run that would go on for an hour into a short one with a named reason. The numbers are in `loop-guard.mjs`.
 
 ## Effort: /effort or Ctrl+T
 

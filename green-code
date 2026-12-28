@@ -298,7 +298,9 @@ refresh_config() {
 # copy_look_files [all]: without "all", only the copies that are missing or old.
 copy_look_files() {
     local name
-    for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs chrome-toggle.mjs green-look.tsx look-state.mjs buddy.json phosphor.json \
+    # loop-guard.mjs before local-sampling.mjs, which loads it: a copy that stops half way then
+    # leaves the old pair or the new guard beside the old plugin, and both of those work.
+    for name in loop-guard.mjs local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs chrome-toggle.mjs green-look.tsx look-state.mjs buddy.json phosphor.json \
         green-attached.tsx attached-state.mjs agents.json green-config.tsx config-state.mjs green-context.tsx context-state.mjs \
         green-helper.mjs helper-state.mjs helper-watch; do
         # An update caught half way must not stop a start. The screen copes without a look file.
