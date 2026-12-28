@@ -87,6 +87,7 @@ print(json.dumps({
     "instructions": ["{env:GREEN_CODE_HOME}/rules.md", "{env:GREEN_CODE_CHECK_RULE}"],
     "formatter": {},
     "permission": {"external_directory": "allow", "read": "allow"},
+    "compaction": {"reserved": 8192},
     "mcp": {"chrome": {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"],
                        "enabled": False, "timeout": 120000}},
     "enabled_providers": ["deepthought", "{env:GREEN_CODE_VENICE}"],
@@ -97,7 +98,7 @@ print(json.dumps({
         "options": {"baseURL": server + "/v1", "apiKey": "{file:./token}",
                     "headers": {"X-Green-Code-Agent": "{env:GREEN_CODE_AGENT}"}},
         "models": {name: {"name": name, "tool_call": True, "reasoning": True, "temperature": True,
-                          "limit": {"context": int(context), "output": 8192},
+                          "limit": {"context": int(context), "input": int(context), "output": 16384},
                           "variants": {"auto": {}, "fast": {"reasoningEffort": "none"}, "ultracode": {}}}
                    for name, context in zip(models[::2], models[1::2])},
     }},
@@ -1504,6 +1505,19 @@ for name, model in config["provider"]["ollama"]["models"].items():
     assert model["variants"] == {"auto": {}, "fast": {"reasoningEffort": "none"}, "ultracode": {}}, name
 PYTHON
 same 'the local config holds the browser tools, switched off, and both efforts' 0 "$?"
+python3 - "$repo" "$(config one one 65536)" <<'PYTHON'
+import json, sys
+local = json.load(open(sys.argv[1] + "/opencode.json"))
+signed_in = json.loads(sys.argv[2])
+limit = signed_in["provider"]["deepthought"]["models"]["one"]["limit"]
+# Without "input" the engine holds the whole answer limit back and shortens a chat at half the window.
+assert local["compaction"] == signed_in["compaction"] == {"reserved": 8192}, local.get("compaction")
+assert limit["output"] <= 32000, "the engine asks for no more than 32000"
+for name, model in local["provider"]["ollama"]["models"].items():
+    window = model["limit"]["context"]
+    assert model["limit"] == {"context": window, "input": window, "output": limit["output"]}, name
+PYTHON
+same 'the local config gives an answer the same room as the signed-in one' 0 "$?"
 
 echo 'The rules for the model'
 python3 - "$repo" <<'PYTHON'

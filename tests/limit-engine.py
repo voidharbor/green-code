@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""What the real engine does with the limits in opencode.json.
+
+A stand-in model server answers from a script, so nothing leaves the computer.
+Needs OpenCode 1.18.34, and skips itself with exit 0 without it.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+VERSION = "1.18.34"
+ENGINE_MOST = 32000  # the engine asks for no more than this, whatever the config says
+
+passed = failed = 0
+
+
+def check(name, good, detail=""):
+    global passed, failed
+    if good:
+        passed += 1
+        print(f"ok      {name}", flush=True)
+    else:
+        failed += 1
+        print(f"FAILED  {name}{': ' + str(detail)[:1500] if detail != '' else ''}", flush=True)
+
+
+class Model:
+    """Plays its script in order: (how the answer ends, tokens read, tokens written)."""
+
+    def __init__(self):
+        self.requests = []
+        self.script = []
+        model = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                model.requests.append(body)
+                # Only the chat itself follows the script, not its title or its summary.
+                end, read, written = model.script.pop(0) if body.get("tools") and model.script else ("stop", 10, 2)
+                delta = {"role": "assistant", "content": "STUB"}
+                if end == "tool_calls":
+                    arguments = json.dumps({"command": "true", "description": "nothing"})
+                    delta = {"role": "assistant", "content": "", "tool_calls": [
+                        {"index": 0, "id": "call_1", "type": "function", "function": {"name": "bash", "arguments": arguments}}]}
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                for piece, finish in ((delta, None), ({}, end)):
+                    self.wfile.write(b"data: " + json.dumps({
+                        "id": "x", "object": "chat.completion.chunk", "created": 1, "model": body["model"],
+                        "choices": [{"index": 0, "delta": piece, "finish_reason": finish}],
+                        "usage": {"prompt_tokens": read, "completion_tokens": written, "total_tokens": read + written},
+                    }).encode() + b"\n\n")
+                self.wfile.write(b"data: [DONE]\n\n")
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.address = f"http://127.0.0.1:{self.server.server_address[1]}/v1"
+
+
+def engine_version():
+    if not shutil.which("opencode"):
+        return ""
+    return subprocess.run(["opencode", "--version"], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.strip()
+
+
+def main():
+    found = engine_version()
+    if found != VERSION:
+        print(f"limit checks: skipped, they need OpenCode {VERSION} (found {found or 'none'})")
+        return 0
+    ours = json.loads((REPO / "opencode.json").read_text())
+    reserve = ours["compaction"]["reserved"]
+    limits = {}
+    for entry in ours["provider"]["ollama"]["models"].values():
+        limits.setdefault(entry["limit"]["context"], entry["limit"])
+    folder = Path(tempfile.mkdtemp(prefix="green-code-limit-tests.")).resolve()
+    try:
+        model = Model()
+        for name in ("kit", "project", "config", "data", "state", "cache"):
+            (folder / name).mkdir()
+        subprocess.run(["git", "init", "-q", str(folder / "project")], check=True, stdin=subprocess.DEVNULL)
+        env = {
+            "HOME": os.environ["HOME"], "PATH": os.environ["PATH"], "TERM": "dumb", "LANG": os.environ.get("LANG", "C.UTF-8"),
+            "XDG_CONFIG_HOME": str(folder / "config"), "XDG_DATA_HOME": str(folder / "data"),
+            "XDG_STATE_HOME": str(folder / "state"), "XDG_CACHE_HOME": str(folder / "cache"),
+            "OPENCODE_DISABLE_AUTOUPDATE": "1", "OPENCODE_DISABLE_MODELS_FETCH": "1", "OPENCODE_DISABLE_CLAUDE_CODE": "1",
+            "OPENCODE_CONFIG": str(folder / "opencode.json"), "OPENCODE_CONFIG_DIR": str(folder / "kit"),
+        }
+
+        def run(limit, script):
+            """The chat requests, the summary requests, how each step ended, and the finished run."""
+            (folder / "opencode.json").write_text(json.dumps({
+                "$schema": "https://opencode.ai/config.json", "compaction": ours["compaction"],
+                "enabled_providers": ["ollama"], "model": "ollama/stub", "small_model": "ollama/stub",
+                "provider": {"ollama": {"name": "Own", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": model.address},
+                                        "models": {"stub": {"name": "Stub", "tool_call": True, "limit": limit}}}},
+            }))
+            model.requests.clear()
+            model.script = list(script)
+            done = subprocess.run(["opencode", "run", "--auto", "--format", "json", "say hello"], cwd=folder / "project", env=env,
+                                  capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=180)
+            chats = [body for body in model.requests if body.get("tools")]
+            summaries = [body for body in model.requests if "Here is the conversation so far" in json.dumps(body["messages"][-1])]
+            ends = [json.loads(line)["part"].get("reason") for line in done.stdout.splitlines() if '"step_finish"' in line]
+            return chats, summaries, ends, done
+
+        for window, limit in sorted(limits.items()):
+            label = f"a window of {window}"
+            check(f"{label}: the whole window may be read", limit.get("input") == window, limit)
+            edge = window - reserve
+            chats, summaries, ends, done = run(limit, [("tool_calls", edge - 51, 50), ("stop", 200, 5)])
+            check(f"{label}: the engine asks for the answer limit", bool(chats) and
+                  {body.get("max_tokens") for body in chats} == {min(limit["output"], ENGINE_MOST)},
+                  [body.get("max_tokens") for body in chats])
+            check(f"{label}: a chat one token under {edge} goes on as it is", ends == ["tool-calls", "stop"] and not summaries,
+                  f"{ends} {len(summaries)} {done.stderr[-600:]}")
+            chats, summaries, ends, done = run(limit, [("tool_calls", edge - 50, 50), ("stop", 200, 5), ("stop", 200, 5)])
+            check(f"{label}: at {edge} it is shortened", len(summaries) == 1, f"{ends} {len(summaries)} {done.stderr[-600:]}")
+
+        # Nothing here stops this. It is why the answer limit must be far above what an answer needs.
+        limit = next(iter(limits.values()))
+        chats, summaries, ends, done = run(limit, [("length", 100, limit["output"])])
+        check("an answer cut at the limit ends the run as if it were finished", ends == ["length"] and done.returncode == 0,
+              f"{ends} {done.returncode} {done.stderr[-600:]}")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    print(f"{passed} passed, {failed} failed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

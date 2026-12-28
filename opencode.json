@@ -13,6 +13,9 @@
     "external_directory": "allow",
     "read": "allow"
   },
+  "compaction": {
+    "reserved": 8192
+  },
   "mcp": {
     "chrome": {
       "type": "local",
@@ -46,7 +49,8 @@
           "temperature": true,
           "limit": {
             "context": 65536,
-            "output": 8192
+            "input": 65536,
+            "output": 16384
           },
           "variants": {
             "auto": {},
@@ -63,7 +67,8 @@
           "temperature": true,
           "limit": {
             "context": 32768,
-            "output": 8192
+            "input": 32768,
+            "output": 16384
           },
           "variants": {
             "auto": {},
@@ -80,7 +85,8 @@
           "temperature": true,
           "limit": {
             "context": 32768,
-            "output": 8192
+            "input": 32768,
+            "output": 16384
           },
           "variants": {
             "auto": {},
@@ -97,7 +103,8 @@
           "temperature": true,
           "limit": {
             "context": 65536,
-            "output": 8192
+            "input": 65536,
+            "output": 16384
           },
           "variants": {
             "auto": {},
@@ -114,7 +121,8 @@
           "temperature": true,
           "limit": {
             "context": 65536,
-            "output": 8192
+            "input": 65536,
+            "output": 16384
           },
           "variants": {
             "auto": {},

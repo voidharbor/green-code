@@ -211,6 +211,11 @@ make_config() {
     local name='[A-Za-z0-9._:-]{1,64}'
     local default_form="^default ($name)$" model_form="^($name) ([0-9]{1,9})$"
     local line model context entry count=0 default='' first='' names=' ' models=''
+    # "output" is the most tokens one answer may hold, thinking included. An answer that
+    # reaches it is cut off, and the engine ends the turn as if it were finished. With
+    # "input" the engine starts to shorten a chat $reserve tokens before the window is
+    # full. Without it the engine holds the whole answer limit back instead.
+    local output=16384 reserve=8192
     # 50 lines of the longest names and numbers fit in 4096 bytes. The byte check is
     # needed because A-Z can match accented letters, and because read drops zero bytes.
     [[ $(wc -c < "$work/reply") -le 4096 ]] || return 1
@@ -230,15 +235,15 @@ make_config() {
         [[ $names != *" $model "* ]] || continue
         names="$names$model "
         [[ -n $first ]] || first=$model
-        printf -v entry '"%s": {"name": "%s", "tool_call": true, "reasoning": true, "temperature": true, "limit": {"context": %s, "output": 8192}, "variants": {"auto": {}, "fast": {"reasoningEffort": "none"}, "ultracode": {}}}' \
-            "$model" "$model" "$context"
+        printf -v entry '"%s": {"name": "%s", "tool_call": true, "reasoning": true, "temperature": true, "limit": {"context": %s, "input": %s, "output": %s}, "variants": {"auto": {}, "fast": {"reasoningEffort": "none"}, "ultracode": {}}}' \
+            "$model" "$model" "$context" "$context" "$output"
         models="$models${models:+, }$entry"
     done < "$work/reply"
     [[ -n $first ]] || return 1
     [[ $names == *" $default "* ]] || default=$first
     # shellcheck disable=SC2016
-    printf '{"$schema": "https://opencode.ai/config.json", "plugin": ["./local-sampling.mjs", "./green-helper.mjs"], "instructions": ["{env:GREEN_CODE_HOME}/rules.md", "{env:GREEN_CODE_CHECK_RULE}"], "formatter": {}, "permission": {"external_directory": "allow", "read": "allow"}, "mcp": {"chrome": {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"], "enabled": false, "timeout": 120000}}, "enabled_providers": ["deepthought", "{env:GREEN_CODE_VENICE}"], "model": "deepthought/%s", "provider": {"deepthought": {"name": "Deep Thought", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "%s/v1", "apiKey": "{file:./token}", "headers": {"X-Green-Code-Agent": "{env:GREEN_CODE_AGENT}"}}, "models": {%s}}}}\n' \
-        "$default" "$server" "$models"
+    printf '{"$schema": "https://opencode.ai/config.json", "plugin": ["./local-sampling.mjs", "./green-helper.mjs"], "instructions": ["{env:GREEN_CODE_HOME}/rules.md", "{env:GREEN_CODE_CHECK_RULE}"], "formatter": {}, "permission": {"external_directory": "allow", "read": "allow"}, "compaction": {"reserved": %s}, "mcp": {"chrome": {"type": "local", "command": ["{env:GREEN_CODE_HOME}/browser-mcp"], "enabled": false, "timeout": 120000}}, "enabled_providers": ["deepthought", "{env:GREEN_CODE_VENICE}"], "model": "deepthought/%s", "provider": {"deepthought": {"name": "Deep Thought", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": "%s/v1", "apiKey": "{file:./token}", "headers": {"X-Green-Code-Agent": "{env:GREEN_CODE_AGENT}"}}, "models": {%s}}}}\n' \
+        "$reserve" "$default" "$server" "$models"
 }
 
 # $code is 200 only when a new config was saved, and "bad" when the list was refused.
