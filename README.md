@@ -368,7 +368,7 @@ Under the typing area is a status line. While a request runs it starts with what
 
 The speed is that of the newest answer that took three seconds or more to write, thinking included, from its first word to its last. Waiting for the first word and the run of a command do not count, and a shorter answer is too short to time: over one second the engine's own time stamps can be a third off. Against a stand-in that sends words at a known pace the figure was within one in a hundred.
 
-**Status line** in `/config` switches the row off. With it on, the row of the keys no longer shows the folder and the window share a second time. The branch is asked of git at most every ten seconds and after each answer, never before the screen is drawn.
+**Status line** in `/config` switches the row off. With it on, the row of the keys no longer shows the folder and the window share a second time. Git is asked whether the folder is clean every ten seconds at most and after each answer, never before the screen is drawn. It is asked without its optional locks, so a commit the model makes in the same moment is not disturbed, and a folder that is slow to read is asked less and less often.
 
 When you close a chat, two lines stay in the terminal: the chat's title and the command that opens it again, `green-code -s` with the chat's id.
 

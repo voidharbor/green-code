@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import {
-  activityOf, activityText, brainRows, brainWidth, clockText, engineThemes, faceState, frameAt, gitDirty, greeting, hintLine, hintParts, layout, lookFor, looks, mascotFor, ownGoodbye, plainPlaceholder, remarkAt, runs, shortCount, shortPath, signalAt, speedOf, statusLine, statusParts, themeChoices, themeFor, themeTitle, totalMs, windowShare, withoutDoubles, WRITE_TOOLS, writtenOf,
+  activityOf, activityText, brainRows, brainWidth, clockText, engineThemes, faceState, frameAt, gitDirty, gitEveryMs, gitWait, greeting, hintLine, hintParts, layout, lookFor, looks, mascotFor, ownGoodbye, plainPlaceholder, remarkAt, runs, shortCount, shortPath, signalAt, speedOf, statusLine, statusParts, themeChoices, themeFor, themeTitle, totalMs, windowShare, withoutDoubles, WRITE_TOOLS, writtenOf,
 } from "../look-state.mjs"
 
 const buddy = JSON.parse(readFileSync(new URL("../buddy.json", import.meta.url), "utf8"))
@@ -732,6 +732,20 @@ test("a folder with any changed file is dirty", () => {
   assert.equal(gitDirty(""), false)
   assert.equal(gitDirty("\n"), false)
   assert.equal(gitDirty(" M file\n?? new\n"), true)
+})
+
+test("a folder that is slow to read is asked less often", () => {
+  assert.equal(gitEveryMs, 10000)
+  assert.equal(gitWait(10000, 40, false), 10000)
+  // Three seconds of reading: a minute of rest, so reading is a twentieth of the time.
+  assert.equal(gitWait(10000, 3000, false), 60000)
+  // The time limit was hit: half as often each time, up to once in ten minutes.
+  assert.equal(gitWait(10000, 5000, true), 20000)
+  assert.equal(gitWait(20000, 5000, true), 40000)
+  assert.equal(gitWait(400000, 5000, true), 600000)
+  assert.equal(gitWait(600000, 5000, true), 600000)
+  // A quick answer after that brings the usual pace back.
+  assert.equal(gitWait(600000, 40, false), 10000)
 })
 
 const shownLine = (facts, room) => statusLine(facts, room).map((part) => part.text.map(([text]) => text).join("")).join(" · ")

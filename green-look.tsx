@@ -8,7 +8,7 @@ import type { TuiPluginApi, TuiPluginModule } from "@opencode-ai/plugin/tui"
 import { RGBA, StyledText, type TextRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createRoot, createSignal, For, Index, onCleanup, onMount, Show, untrack } from "solid-js"
-import { activityOf, activityText, brainRows, brainWidth, clockText, engineThemes, faceState, frameAt, gitDirty, greeting, hintLine, layout, lookFor, looks, mascotFor, ownGoodbye, plainPlaceholder, remarkAt, runs, shortPath, signalAt, speedOf, statusLine, statusParts, themeChoices, themeFor, totalMs, windowShare, withoutDoubles, writtenOf } from "./look-state.mjs"
+import { activityOf, activityText, brainRows, brainWidth, clockText, engineThemes, faceState, frameAt, gitDirty, gitEveryMs, gitWait, greeting, hintLine, layout, lookFor, looks, mascotFor, ownGoodbye, plainPlaceholder, remarkAt, runs, shortPath, signalAt, speedOf, statusLine, statusParts, themeChoices, themeFor, totalMs, windowShare, withoutDoubles, writtenOf } from "./look-state.mjs"
 
 type Frame = { ms: number; rows: string[]; fg: string[]; bg: string[] }
 type Art = {
@@ -939,33 +939,41 @@ function Cable(props: { api: TuiPluginApi; art?: Art; host: any; onModel?: (mode
 // ---- The status line ----
 
 const statusKey = "green_code_status"
-const gitEveryMs = 10000
+const gitFirstMs = 2000
+const gitLimitMs = 5000
 
 // Whether the folder has changes git knows of. Asked without holding the screen up: never before
-// the first drawing, then at most every ten seconds and once after each answer.
+// the first drawing, then every ten seconds at most and once after each answer.
 function gitState(api: TuiPluginApi, busy: () => boolean) {
   const [dirty, setDirty] = createSignal<boolean>()
   let asking = false
+  let wait = gitEveryMs
+  let next: ReturnType<typeof setTimeout>
   const ask = () => {
     if (asking || !api.state.vcs?.branch) return
     asking = true
-    execFile("git", ["status", "--porcelain"], { cwd: folder(api), timeout: 5000 }, (error, out) => {
+    const began = Date.now()
+    // Without its optional locks git only reads. A plain status takes the lock of the index for
+    // a moment, and a commit the model makes in that moment fails as if it had done wrong.
+    execFile("git", ["--no-optional-locks", "status", "--porcelain"], { cwd: folder(api), timeout: gitLimitMs }, (error, out) => {
       asking = false
-      if (!error) setDirty(gitDirty(String(out)))
+      // No answer is no mark. An old one would be a guess.
+      setDirty(error ? undefined : gitDirty(String(out)))
+      wait = gitWait(wait, Date.now() - began, Boolean((error as { killed?: boolean } | null)?.killed))
     })
   }
-  const first = setTimeout(ask, 2000)
-  const beat = setInterval(ask, gitEveryMs)
+  const round = () => {
+    ask()
+    next = setTimeout(round, wait)
+  }
+  next = setTimeout(round, gitFirstMs)
   let was = false
   createEffect(() => {
     const now = busy()
     if (was && !now) ask()
     was = now
   })
-  onCleanup(() => {
-    clearTimeout(first)
-    clearInterval(beat)
-  })
+  onCleanup(() => clearTimeout(next))
   return dirty
 }
 

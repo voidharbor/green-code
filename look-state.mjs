@@ -315,6 +315,17 @@ export function clockText(date) {
 // What "git status --porcelain" prints is one line for each file that differs.
 export const gitDirty = (porcelain) => porcelain.trim() !== ""
 
+export const gitEveryMs = 10000
+const gitSlowestMs = 600000
+
+// How long to wait before git is asked again. A folder that is slow to read, a large project or
+// one on another system's drive, is read for a twentieth of the time at most. One that ran into
+// the time limit is asked half as often after each such time, up to once in ten minutes.
+export function gitWait(before, tookMs, timedOut) {
+  if (timedOut) return Math.min(Math.max(before, gitEveryMs) * 2, gitSlowestMs)
+  return Math.min(Math.max(gitEveryMs, tookMs * 20), gitSlowestMs)
+}
+
 // With the status line under it, the row of the keys would say two things a second time: the
 // folder, which the engine shows there when it has nothing else to say, and how full the window
 // is, which it shows in the place of the key for the agents. Both go, and that key comes back,
