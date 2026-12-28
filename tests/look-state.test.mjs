@@ -10,10 +10,15 @@ import {
   faceState,
   frameAt,
   greeting,
+  hintLine,
+  hintParts,
   layout,
+  plainPlaceholder,
   remarkAt,
   runs,
   shortPath,
+  signalAt,
+  statusParts,
   totalMs,
   WRITE_TOOLS,
 } from "../look-state.mjs"
@@ -299,4 +304,135 @@ test("faceState is idle, never an exception, on broken input", () => {
     { session: { status: () => { throw new Error("not ready") } } },
   ]
   for (const value of odd) assert.equal(faceState(value, chat, now, now), "idle")
+})
+
+test("statusParts reads the agent, its notes, the model, where it runs and the effort", () => {
+  assert.deepEqual(statusParts(["Build", "auto", "·", "qwen4-2bit", "Deep Thought", "·", "ultracode"]), {
+    agent: "Build", notes: ["auto"], model: "qwen4-2bit", provider: "Deep Thought", effort: "ultracode",
+  })
+  assert.deepEqual(statusParts(["Plan", "·", "qwen4-2bit", "Deep Thought"]), {
+    agent: "Plan", notes: [], model: "qwen4-2bit", provider: "Deep Thought", effort: undefined,
+  })
+  // A model may carry the name of a note or of an effort.
+  assert.deepEqual(statusParts(["Build", "auto", "·", "auto", "Deep Thought", "·", "auto"]), {
+    agent: "Build", notes: ["auto"], model: "auto", provider: "Deep Thought", effort: "auto",
+  })
+})
+
+test("statusParts copes with a row that names less", () => {
+  // The command line mode shows its name alone.
+  assert.deepEqual(statusParts(["Shell"]), { agent: "Shell", notes: [], model: undefined, provider: undefined, effort: undefined })
+  // A provider without a name leaves an empty text in the row.
+  assert.deepEqual(statusParts(["Build", "·", "qwen4-2bit", "", "·", "fast"]), {
+    agent: "Build", notes: [], model: "qwen4-2bit", provider: undefined, effort: "fast",
+  })
+  assert.deepEqual(statusParts([]), { agent: "", notes: [], model: undefined, provider: undefined, effort: undefined })
+  assert.deepEqual(statusParts([undefined, null, ""]), { agent: "", notes: [], model: undefined, provider: undefined, effort: undefined })
+})
+
+test("hintParts parts a key from what it does", () => {
+  assert.deepEqual(hintParts("ctrl+p commands"), { key: "ctrl+p", label: "commands" })
+  assert.deepEqual(hintParts("tab agents"), { key: "tab", label: "agents" })
+  assert.deepEqual(hintParts("esc interrupt"), { key: "esc", label: "interrupt" })
+  assert.deepEqual(hintParts("esc again to interrupt"), { key: "esc", label: "again to interrupt" })
+  assert.deepEqual(hintParts("esc exit shell mode"), { key: "esc", label: "exit shell mode" })
+  // A key of two presses stays one key.
+  assert.deepEqual(hintParts("ctrl+x a agents"), { key: "ctrl+x a", label: "agents" })
+})
+
+test("hintParts leaves other words whole", () => {
+  assert.deepEqual(hintParts("10.8K (16%)"), { label: "10.8K (16%)" })
+  assert.deepEqual(hintParts("/tmp/demo-shop"), { label: "/tmp/demo-shop" })
+  assert.deepEqual(hintParts("commands"), { label: "commands" })
+  assert.deepEqual(hintParts(" commands"), { label: " commands" })
+  assert.deepEqual(hintParts(""), { label: "" })
+})
+
+test("hintLine puts the key that stops an answer, or else the key for the agents, on the left", () => {
+  assert.deepEqual(hintLine([], ["tab agents", "ctrl+p commands"], 60), {
+    left: [{ key: "tab", label: "agents" }],
+    right: [{ key: "ctrl+p", label: "commands" }],
+  })
+  assert.deepEqual(hintLine(["esc interrupt"], ["10.8K (16%)", "ctrl+p commands"], 60), {
+    left: [{ key: "esc", label: "interrupt" }],
+    right: [{ label: "10.8K (16%)" }, { key: "ctrl+p", label: "commands" }],
+  })
+  // The folder of a chat follows the key.
+  assert.deepEqual(hintLine(["/tmp/demo-shop"], ["tab agents", "ctrl+p commands"], 60), {
+    left: [{ key: "tab", label: "agents" }, { label: "/tmp/demo-shop" }],
+    right: [{ key: "ctrl+p", label: "commands" }],
+  })
+  assert.deepEqual(hintLine(["esc exit"], ["esc exit shell mode"], 60), {
+    left: [{ label: "esc exit" }],
+    right: [{ key: "esc", label: "exit shell mode" }],
+  })
+  assert.deepEqual(hintLine([], [], 60), { left: [], right: [] })
+})
+
+test("hintLine cuts the folder first, then drops plain words, then the key for the agents", () => {
+  const folder = "/tmp/demo-shop/a/very/long/folder/name/that/goes/on"
+  // 44 cells: the context and the commands take 29 with the gap, so 13 are left for the folder.
+  assert.deepEqual(hintLine([folder], ["10.8K (16%)", "ctrl+p commands"], 44), {
+    left: [{ label: "/tmp/demo-sh…" }],
+    right: [{ label: "10.8K (16%)" }, { key: "ctrl+p", label: "commands" }],
+  })
+  // Too little room for a folder that says anything.
+  assert.deepEqual(hintLine([folder], ["10.8K (16%)", "ctrl+p commands"], 34), {
+    left: [],
+    right: [{ label: "10.8K (16%)" }, { key: "ctrl+p", label: "commands" }],
+  })
+  assert.deepEqual(hintLine(["esc interrupt"], ["10.8K (16%)", "ctrl+p commands"], 40), {
+    left: [{ key: "esc", label: "interrupt" }],
+    right: [{ key: "ctrl+p", label: "commands" }],
+  })
+  assert.deepEqual(hintLine([], ["tab agents", "ctrl+p commands"], 20), {
+    left: [],
+    right: [{ key: "ctrl+p", label: "commands" }],
+  })
+  // The two keys a person needs stay, however little room there is.
+  assert.deepEqual(hintLine(["esc interrupt"], ["ctrl+p commands"], 0), {
+    left: [{ key: "esc", label: "interrupt" }],
+    right: [{ key: "ctrl+p", label: "commands" }],
+  })
+})
+
+test("hintLine measures with the given ruler", () => {
+  const wide = (text) => [...text].length * 2
+  // Each letter takes two cells: the folder is cut to half of what it would keep otherwise.
+  assert.deepEqual(hintLine(["/tmp/demo-shop/project"], ["ctrl+p commands"], 60, wide).left, [{ label: "/tmp/demo-sho…" }])
+})
+
+test("signalAt runs to the plug and starts again", () => {
+  assert.deepEqual(signalAt(0, 60), { from: 0, cells: 0, skip: 5 })
+  assert.deepEqual(signalAt(2, 60), { from: 0, cells: 2, skip: 3 })
+  assert.deepEqual(signalAt(5, 60), { from: 0, cells: 5, skip: 0 })
+  assert.deepEqual(signalAt(35, 60), { from: 30, cells: 5, skip: 0 })
+  assert.deepEqual(signalAt(63, 60), { from: 58, cells: 2, skip: 0 })
+  assert.deepEqual(signalAt(64, 60), { from: 59, cells: 1, skip: 0 })
+  assert.deepEqual(signalAt(65, 60), signalAt(0, 60))
+  // Never past the plug, whatever the step.
+  for (let step = -70; step < 200; step++) {
+    const { from, cells, skip } = signalAt(step, 60)
+    assert.ok(from >= 0 && cells >= 0 && skip >= 0 && from + cells <= 60 && skip + cells <= 5, `step ${step}`)
+  }
+})
+
+test("signalAt shows nothing on a cable without length", () => {
+  assert.deepEqual(signalAt(7, 0), { from: 0, cells: 0, skip: 0 })
+  assert.deepEqual(signalAt(7, -3), { from: 0, cells: 0, skip: 0 })
+  // A cable shorter than the signal shows the part that fits.
+  assert.deepEqual(signalAt(4, 3), { from: 0, cells: 3, skip: 1 })
+})
+
+test("plainPlaceholder keeps the example and drops the words around it", () => {
+  assert.equal(plainPlaceholder('Ask anything… "What should we work on?"'), "What should we work on?")
+  assert.equal(plainPlaceholder('Run a command… "A command for the shell"'), "A command for the shell")
+  assert.equal(plainPlaceholder('Ask anything… "say "hi" twice"'), 'say "hi" twice')
+  // A text built another way stays as it is.
+  assert.equal(plainPlaceholder("Ask anything"), "Ask anything")
+  assert.equal(plainPlaceholder(""), "")
+  assert.equal(plainPlaceholder(undefined), undefined)
+  assert.equal(plainPlaceholder(null), null)
+  const styled = { chunks: [] }
+  assert.equal(plainPlaceholder(styled), styled)
 })

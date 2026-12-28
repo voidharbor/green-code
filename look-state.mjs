@@ -167,3 +167,94 @@ export function brainRows(samples, style, mode, tick) {
   }
   return rows
 }
+
+// The typing area. The program's own box does the typing, and what it wrote in its rows is read
+// back as plain text and drawn again around the cable.
+
+// The row under the words: the agent, then the model and its provider after a dot, then the
+// effort after another dot. Words between the agent and the first dot are notes, such as
+// "auto" while permissions are approved without asking.
+export function statusParts(labels) {
+  const words = labels.filter((word) => typeof word === "string" && word)
+  const dot = words.indexOf("·")
+  const head = dot < 0 ? words : words.slice(0, dot)
+  const rest = dot < 0 ? [] : words.slice(dot + 1)
+  const second = rest.indexOf("·")
+  const named = second < 0 ? rest : rest.slice(0, second)
+  return {
+    agent: head[0] ?? "",
+    notes: head.slice(1),
+    model: named[0],
+    provider: named[1],
+    effort: second < 0 ? undefined : rest[second + 1],
+  }
+}
+
+// The longer one first: both end in the same word.
+const hintLabels = ["again to interrupt", "interrupt", "agents", "commands", "exit shell mode"]
+
+// A hint of the program is a key and what it does: "ctrl+p commands". Anything else it writes
+// in that row, such as how full the context is, has no key.
+export function hintParts(text) {
+  for (const label of hintLabels) {
+    if (text.length > label.length + 1 && text.endsWith(" " + label)) {
+      return { key: text.slice(0, -label.length - 1), label }
+    }
+  }
+  return { label: text }
+}
+
+// A key sits on a small plate with a blank on each side, and two blanks part the hints.
+function hintCells(parts, measure) {
+  return parts.reduce((sum, part) => sum + measure(part.label) + (part.key ? measure(part.key) + 2 : 0), 0) +
+    2 * Math.max(parts.length - 1, 0)
+}
+
+// What the row of keys shows in the room it has. Left of it is the key that stops a running
+// answer, or else the key for the agents, and right of it the key for the commands. What does
+// not fit goes in this order: the folder and other plain words on the left, which are cut
+// first, then the plain words on the right, then the key for the agents.
+export function hintLine(left, right, room, measure = (text) => [...text].length) {
+  let start = left.map(hintParts)
+  let end = right.map(hintParts)
+  if (!start.some((part) => part.key)) {
+    const agents = end.find((part) => part.label === "agents")
+    if (agents) {
+      end = end.filter((part) => part !== agents)
+      start = [agents, ...start]
+    }
+  }
+  const over = () => hintCells(start, measure) + hintCells(end, measure) + (start.length && end.length ? 2 : 0) - room
+  const plain = (part) => !part.key
+  while (over() > 0 && start.some(plain)) {
+    const at = start.findLastIndex(plain)
+    const letters = [...start[at].label]
+    let keep = letters.length
+    // A letter may take two cells, so it is tried one letter shorter each time. Less than a
+    // few letters of a folder say nothing.
+    while (over() > 0 && --keep >= 6) start = start.with(at, { label: letters.slice(0, keep).join("") + "…" })
+    if (over() > 0) start = start.toSpliced(at, 1)
+  }
+  while (over() > 0 && end.some(plain)) end = end.filter((part) => part !== end.findLast(plain))
+  if (over() > 0) {
+    start = start.filter((part) => part.label !== "agents")
+    end = end.filter((part) => part.label !== "agents")
+  }
+  return { left: start, right: end }
+}
+
+// The signal on the cable while the model works: a few cells that run to the plug and start
+// again from the left. `skip` says how many of them are still off the cable at its start.
+export function signalAt(step, width, size = 5) {
+  if (width < 1) return { from: 0, cells: 0, skip: 0 }
+  const start = wrap(step, width + size) - size
+  const from = Math.max(start, 0)
+  return { from, cells: Math.max(Math.min(start + size, width) - from, 0), skip: from - start }
+}
+
+// The program wraps each example in words of its own: Ask anything… "example". Only the
+// example is shown. A text built another way is left as it is.
+export function plainPlaceholder(text) {
+  const match = typeof text === "string" ? /^[^"]*… "(.*)"$/s.exec(text) : null
+  return match ? match[1] : text
+}

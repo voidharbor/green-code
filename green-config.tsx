@@ -446,6 +446,7 @@ function createRows(api: TuiPluginApi, state: State, prompt: () => Prompt | unde
       picker("Theme", theme === "opencode" ? "standard" : theme, "theme.switch"),
       saved("Reduce motion", "animations_enabled", { on: false, off: true }, "off"),
       saved("Mascot on the start screen", "green_code_mascot", yes, "on"),
+      saved("Typing area", "green_code_typing", { cable: "cable", classic: "stock" }, "cable"),
       saved("Face in the prompt box", "green_code_face", yes, "on"),
       saved("One line remarks", "green_code_remarks", yes, "on"),
       saved("Attached agents", "green_code_attached", yes, "on"),

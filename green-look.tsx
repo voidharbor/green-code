@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url"
 import type { TuiPluginApi, TuiPluginModule } from "@opencode-ai/plugin/tui"
 import { RGBA, StyledText, type TextRenderable } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
-import { createEffect, createMemo, createRoot, createSignal, Index, onCleanup, Show, untrack } from "solid-js"
-import { brainRows, brainWidth, faceState, frameAt, greeting, layout, lookFor, looks, mascotFor, remarkAt, runs, shortPath, totalMs } from "./look-state.mjs"
+import { createEffect, createMemo, createRoot, createSignal, For, Index, onCleanup, onMount, Show, untrack } from "solid-js"
+import { brainRows, brainWidth, faceState, frameAt, greeting, hintLine, layout, lookFor, looks, mascotFor, plainPlaceholder, remarkAt, runs, shortPath, signalAt, statusParts, totalMs } from "./look-state.mjs"
 
 type Frame = { ms: number; rows: string[]; fg: string[]; bg: string[] }
 type Art = {
@@ -181,16 +181,20 @@ function promptRow(face: any, offers: Offer[]) {
   }
 }
 
+// A plain copy, so a check after every key does not walk the program's live list.
+function offered(api: TuiPluginApi) {
+  return createMemo(() => api.state.provider.flatMap((provider): Offer[] =>
+    Object.values(provider.models).map((model) => ({
+      name: model.name, providerID: provider.id, providerName: provider.name,
+    }))))
+}
+
 // The face in the prompt box. On a narrow screen the row breaks into pieces when it is too
 // long, so the provider's name goes first and then the face.
 function PromptFace(props: { api: TuiPluginApi; art?: Art; state: string; onModel?: (model: Model) => void }) {
   let box: any
   const [fits, setFits] = createSignal(true)
-  // A plain copy, so a check after every key does not walk the program's live list.
-  const offers = createMemo(() => props.api.state.provider.flatMap((provider): Offer[] =>
-    Object.values(provider.models).map((model) => ({
-      name: model.name, providerID: provider.id, providerName: provider.name,
-    }))))
+  const offers = offered(props.api)
   const face = () => (wanted(props.api, "face") ? props.art : undefined)
   // The provider's name belongs to the program, so it comes back when it need not be hidden any more.
   let hidden: any
@@ -238,10 +242,14 @@ function PromptFace(props: { api: TuiPluginApi; art?: Art; state: string; onMode
   )
 }
 
-function ChatFace(props: { api: TuiPluginApi; art?: Art; sessionID: string }) {
+// What a chat is doing, for the face: at work, in trouble, or done a moment ago.
+function chatFace(api: TuiPluginApi, sessionID: () => string | undefined) {
   const [now, setNow] = createSignal(0)
   const [finishedAt, setFinishedAt] = createSignal<number>()
-  const busy = createMemo(() => ["busy", "retry"].includes(props.api.state.session.status(props.sessionID)?.type ?? ""))
+  const busy = createMemo(() => {
+    const id = sessionID()
+    return !!id && ["busy", "retry"].includes(api.state.session.status(id)?.type ?? "")
+  })
   createEffect((before) => {
     if (before && !busy()) {
       const finished = performance.now()
@@ -252,8 +260,13 @@ function ChatFace(props: { api: TuiPluginApi; art?: Art; sessionID: string }) {
     }
     return busy()
   }, false)
-  const state = createMemo(() => faceState(props.api.state, props.sessionID, finishedAt(), now()))
-  return <PromptFace api={props.api} art={props.art} state={state()} />
+  const state = createMemo(() => faceState(api.state, sessionID(), finishedAt(), now()))
+  return { state, busy }
+}
+
+function ChatFace(props: { api: TuiPluginApi; art?: Art; sessionID: string }) {
+  const face = chatFace(props.api, () => props.sessionID)
+  return <PromptFace api={props.api} art={props.art} state={face.state()} />
 }
 
 function folder(api: TuiPluginApi) {
@@ -527,6 +540,359 @@ function keepTheme(api: TuiPluginApi) {
   })
 }
 
+// The typing area. The program draws it as a tinted slab with a thick bar on its left. Here the
+// same box is taken apart: the bar, the tint and the two rows under the words are switched
+// off, and the mascot, a cable under the words and two rows of this look are drawn around what
+// is left, the text field. Typing, the lists and sending stay the program's. What its two rows
+// said is read off them, as the face does, and shown again.
+
+const typingKey = "green_code_typing"
+// What the program's own start screen offers as examples, for the box as the program draws it.
+const stockExamples = {
+  normal: ["Fix a TODO in the codebase", "What is the tech stack of this project?", "Fix broken tests"],
+  shell: ["ls -la", "git status", "pwd"],
+}
+const ownExamples = { normal: ["What should we work on?"], shell: ["A command for the shell"] }
+const signalMs = 160
+// A version of the program that builds its box another way keeps the box it draws.
+const [cableFits, setCableFits] = createSignal(true)
+const ownTyping = (api: TuiPluginApi) => api.kv.get<string>(typingKey, "cable") !== "stock" && cableFits()
+
+const thin = {
+  topLeft: " ", topRight: " ", bottomLeft: " ", bottomRight: " ", horizontal: "─", vertical: "│",
+  topT: " ", bottomT: " ", leftT: " ", rightT: " ", cross: " ",
+}
+
+function findNode(node: any, test: (node: any) => boolean): any {
+  if (!node) return
+  if (test(node)) return node
+  for (const child of node.getChildren?.() ?? []) {
+    const hit = findNode(child, test)
+    if (hit) return hit
+  }
+}
+
+// A text keeps its words in one piece, also where part of it has another colour.
+function wordsIn(node: any): Array<{ node: any; text: string }> {
+  if (typeof node.plainText === "string") return [{ node, text: node.plainText.trim() }]
+  return (node.getChildren?.() ?? []).flatMap(wordsIn)
+}
+
+// The parts of the program's box, found from the text field upward.
+function boxParts(holder: any) {
+  const area = findNode(holder, (node) => String(node.id).startsWith("textarea"))
+  const slab = area?.parent
+  const bar = slab?.parent
+  const root = bar?.parent
+  const [first, cap, keys] = root?.getChildren?.() ?? []
+  const status = slab?.getChildren?.()[1]
+  if (!root || first !== bar || !cap || !keys || !status) return
+  // The list of commands and files opens above the words. It is drawn beside the box, not in it.
+  const list = (holder.getChildren?.() ?? []).find((node: any) => node !== root && node.getChildren?.().length > 0)
+  return { area, slab, bar, root, cap, keys, status, list }
+}
+type BoxParts = NonNullable<ReturnType<typeof boxParts>>
+
+// What was set on a part, so that it is set once and not with every key. The stamp tells when
+// to set it again: the program puts its tint back with every new theme.
+const settled = new WeakMap<object, Record<string, unknown>>()
+function put(node: any, key: string, value: unknown, stamp: unknown = value) {
+  const record = settled.get(node) ?? {}
+  if (record[key] === stamp) return
+  node[key] = value
+  settled.set(node, { ...record, [key]: stamp })
+}
+
+// The program sets the grey example again whenever it likes, in its own words around it. So
+// the field itself drops those words from whatever it is given.
+function plainExamples(area: any) {
+  if (Object.getOwnPropertyDescriptor(area, "placeholder")) return
+  let owner = Object.getPrototypeOf(area)
+  let slot: PropertyDescriptor | undefined
+  while (owner && !(slot = Object.getOwnPropertyDescriptor(owner, "placeholder"))) owner = Object.getPrototypeOf(owner)
+  const { get, set } = slot ?? {}
+  if (!get || !set) return
+  Object.defineProperty(area, "placeholder", {
+    configurable: true,
+    get() { return get.call(this) },
+    set(value) { set.call(this, plainPlaceholder(value)) },
+  })
+  const now = get.call(area)
+  const text = typeof now === "string" ? now : now?.chunks?.map((chunk: any) => chunk.text).join("")
+  if (text) area.placeholder = text
+}
+
+// Switches off what makes the box the program's. Asked again after every change on the screen.
+function strip(parts: BoxParts, theme: string) {
+  const { area, slab, bar, cap, keys, status, list } = parts
+  put(bar, "border", false)
+  if (list) put(list, "customBorderChars", thin)
+  for (const side of ["paddingLeft", "paddingRight", "paddingTop"]) put(slab, side, 0)
+  for (const row of [cap, keys, status]) put(row, "visible", false)
+  put(slab, "backgroundColor", "transparent", theme)
+  put(area, "backgroundColor", "transparent", theme)
+  put(area, "focusedBackgroundColor", "transparent", theme)
+  put(area, "cursorStyle", { style: "block", blinking: true }, "block")
+  plainExamples(area)
+}
+
+function hex(color: any) {
+  if (typeof color?.r !== "number") return
+  return "#" + [color.r, color.g, color.b].map((part) => Math.round(part * 255).toString(16).padStart(2, "0")).join("")
+}
+
+const lettered = (entry: { text: string }) => /[\p{L}\p{Nd}]/u.test(entry.text)
+
+// What the program wrote in the rows that are switched off. The row of keys has the keys for
+// the commands at its end, in a group of their own, and everything before it is on the left.
+function readBox(parts: BoxParts) {
+  const labels = wordsIn(parts.status)
+  const groups: any[] = parts.keys.getChildren?.() ?? []
+  const last = groups.at(-1)
+  const end = last && wordsIn(last).some((entry) => /(commands|exit shell mode)$/.test(entry.text)) ? last : undefined
+  const words = (nodes: any[]) => nodes.flatMap(wordsIn).filter(lettered).map((entry) => entry.text)
+  return {
+    status: statusParts(labels.map((entry) => entry.text)),
+    agentColor: hex(labels[0]?.node.fg),
+    left: words(groups.filter((group) => group !== end)),
+    right: words(end ? [end] : []),
+    typed: String(parts.area.plainText ?? "").length > 0,
+  }
+}
+
+type Seen = {
+  agent: string; agentColor?: string; notes: string[]; effort?: string; model?: string; provider?: string
+  left: string[]; right: string[]; typed: boolean; width: number
+}
+
+function Keys(props: { api: TuiPluginApi; parts: Array<{ key?: string; label: string }>; color: string }) {
+  const theme = () => props.api.theme.current
+  return (
+    <box flexDirection="row" flexShrink={0} height={1} gap={2}>
+      <For each={props.parts}>{(part) => (
+        <box flexDirection="row" flexShrink={0} height={1}>
+          <Show when={part.key}>
+            <text fg={props.color} bg={theme().backgroundElement} wrapMode="none">{` ${part.key} `}</text>
+          </Show>
+          <text fg={part.label.includes("[retrying") ? theme().error : theme().textMuted} wrapMode="none">{part.label}</text>
+        </box>
+      )}</For>
+    </box>
+  )
+}
+
+function Cable(props: { api: TuiPluginApi; art?: Art; host: any; onModel?: (model: Model) => void }) {
+  const api = props.api
+  const Prompt = api.ui.Prompt
+  const theme = () => api.theme.current
+  const size = useTerminalDimensions()
+  const chat = chatFace(api, () => props.host.session_id)
+  const offers = offered(api)
+  let frame: any
+  let holder: any
+  let run: any
+  const [seen, setSeen] = createSignal<Seen>(
+    { agent: "", notes: [], left: [], right: [], typed: false, width: 0 },
+    { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
+  )
+  // The command line mode names no model, so the last one seen stays.
+  let known: { model?: string; provider?: string } = {}
+  let misses = 0
+  let timer: ReturnType<typeof setTimeout>
+  const checkSoon = () => {
+    clearTimeout(timer)
+    timer = setTimeout(check, 50)
+  }
+  const check = () => {
+    if (!holder || holder.isDestroyed) return
+    const parts = boxParts(holder)
+    if (!parts) {
+      // Once could be a screen that is still being built.
+      if (++misses > 3) setCableFits(false)
+      else checkSoon()
+      return
+    }
+    misses = 0
+    strip(parts, api.theme.selected)
+    const read = readBox(parts)
+    const { model, provider } = read.status
+    const offer = offers().find((entry) => entry.name === model && (!provider || entry.providerName === provider))
+    if (offer) props.onModel?.({ name: offer.name, provider: remoteName(offer.providerID, offer.providerName) })
+    // The program's own cloud provider carries the program's name, so it is never shown.
+    if (model) known = { model, provider: offer?.providerID === "opencode" ? undefined : provider }
+    setSeen({
+      agent: read.status.agent, agentColor: read.agentColor, notes: read.status.notes, effort: read.status.effort,
+      ...known, left: read.left, right: read.right, typed: read.typed, width: frame?.width ?? 0,
+    })
+  }
+  // The rows change with a key, a pick in a list, the size of the screen or the state of the
+  // chat, and they have their new words only after the next drawing.
+  createEffect(() => {
+    size()
+    offers()
+    api.ui.dialog.open
+    api.theme.selected
+    chat.state()
+    checkSoon()
+  })
+  onMount(check)
+  onCleanup(api.keymap.intercept("key", checkSoon))
+  onCleanup(() => clearTimeout(timer))
+
+  const moving = () => api.kv.get("animations_enabled", true)
+  const [step, setStep] = createSignal(0)
+  createEffect(() => {
+    if (!chat.busy()) {
+      // The last numbers of an answer arrive with its end or just after it.
+      const late = setTimeout(check, 500)
+      onCleanup(() => clearTimeout(late))
+      return
+    }
+    const fast = moving()
+    let beats = 0
+    const beat = setInterval(() => {
+      if (fast) setStep((value) => value + 2)
+      if (++beats % (fast ? 6 : 1) === 0) check()
+    }, fast ? signalMs : 1000)
+    onCleanup(() => clearInterval(beat))
+  })
+
+  const ink = createMemo(() => {
+    const colors = theme()
+    const palette = props.art?.palette
+    // On a theme that is not one of the looks the mascot keeps its colours and the rest follows the theme.
+    const own = lookFor(api.theme.selected) ? palette : undefined
+    return {
+      body: palette?.G ?? colors.primary,
+      unlit: own?.U ?? colors.border,
+      lit: own?.L ?? colors.accent,
+      soft: own?.S ?? colors.secondary,
+      bright: own?.M ?? colors.text,
+    }
+  })
+  const face = () => (wanted(api, "face") ? props.art : undefined)
+  const width = () => seen().width || size().width - 4
+  const narrow = () => width() < 60
+  const gap = () => (narrow() ? 1 : 2)
+  // Where the words start: the blank at the edge, the mascot or the socket, the bend, the gap.
+  const indent = () => (narrow() ? 0 : 1) + (face() ? 8 : 1) + 1 + gap()
+  const cable = () => (!chat.busy() && seen().typed ? ink().lit : ink().unlit)
+  const signal = createMemo(() => (chat.busy() && moving() ? signalAt(step(), run?.width ?? 0) : { from: 0, cells: 0, skip: 0 }))
+  const glow = () => {
+    const { lit, body, bright } = ink()
+    return [lit, lit, body, body, bright].slice(signal().skip, signal().skip + signal().cells)
+  }
+  const sides = () => (narrow() ? { left: 0, right: 1 } : { left: indent() - 1, right: 2 })
+  const hints = createMemo(() => hintLine(seen().left, seen().right, width() - sides().left - sides().right, cells))
+
+  return (
+    <box ref={frame} width="100%" flexShrink={0} flexDirection="column">
+      <box width="100%" flexDirection="row">
+        <Show when={!narrow()}><box width={1} flexShrink={0} /></Show>
+        <Show when={face()} fallback={<box width={1} flexShrink={0}><text fg={ink().body}>█</text></box>}>
+          {(art) => (
+            <box width={8} flexShrink={0} flexDirection="column">
+              <text fg={ink().body} wrapMode="none">{" ▗▄▄▄▄▖ "}</text>
+              <box flexDirection="row" height={1}>
+                <text fg={ink().body}>▐</text>
+                <box backgroundColor={theme().backgroundElement}>
+                  <Drawing api={api} art={art()} frames={art().face.states[chat.state()]} working={chat.busy()} />
+                </box>
+                <text fg={ink().body}>█</text>
+              </box>
+              <text fg={ink().body} wrapMode="none">{" ▝▘  ▝▘ "}</text>
+            </box>
+          )}
+        </Show>
+        <box width={1} flexShrink={0} flexDirection="column">
+          <Show when={face()}><box height={1} flexShrink={0} /></Show>
+          <text fg={cable()} flexShrink={0}>╮</text>
+          <box flexGrow={1} minHeight={0} border={["left"]} borderColor={cable()} customBorderChars={thin} />
+          <text fg={cable()} flexShrink={0}>╰</text>
+        </box>
+        <box flexGrow={1} flexShrink={1} minWidth={0} flexDirection="column">
+          <Show when={face()}><box height={1} flexShrink={0} /></Show>
+          <box ref={holder} paddingLeft={gap()} paddingRight={2}>
+            <Prompt
+              sessionID={props.host.session_id}
+              visible={props.host.visible}
+              disabled={props.host.disabled}
+              onSubmit={() => props.host.on_submit?.()}
+              ref={props.host.ref}
+              placeholders={ownExamples}
+            />
+          </box>
+          <box flexDirection="row" height={1} flexShrink={0}>
+            <box ref={run} flexGrow={1} height={1}>
+              <box height={1} border={["bottom"]} borderColor={cable()} customBorderChars={thin} />
+              <Show when={signal().cells > 0}>
+                <box position="absolute" left={signal().from} top={0} height={1} flexDirection="row">
+                  <Index each={glow()}>{(color) => <text fg={color()}>━</text>}</Index>
+                </box>
+              </Show>
+            </box>
+            <text fg={ink().lit}>━</text>
+            <text fg={ink().body}>█</text>
+            <text fg={ink().soft}>═</text>
+            <box width={2} flexShrink={0} />
+          </box>
+        </box>
+      </box>
+      <box width="100%" flexShrink={0} flexDirection="row" flexWrap="wrap" justifyContent="space-between"
+        paddingLeft={narrow() ? 1 : indent()} paddingRight={narrow() ? 1 : 2}>
+        <box flexDirection="row" flexShrink={0} height={1}>
+          <text fg={seen().agentColor ?? ink().bright} wrapMode="none">{seen().agent}</text>
+          <Show when={seen().notes.length > 0}><text fg={theme().textMuted} wrapMode="none">{" " + seen().notes.join(" ")}</text></Show>
+          <Show when={seen().effort}>{(effort) => (
+            <box flexDirection="row" height={1}>
+              <text fg={ink().unlit}>{" · "}</text>
+              <text fg={ink().soft} wrapMode="none">{effort()}</text>
+              <Show when={effort() === "ultracode"}><text fg={ink().body}>{" ▂▅█"}</text></Show>
+            </box>
+          )}</Show>
+        </box>
+        <box flexDirection="row" flexShrink={0} height={1}>
+          <text fg={theme().text} wrapMode="none">{seen().model ?? ""}</text>
+          <Show when={seen().model && seen().provider}>
+            <text fg={ink().unlit}>{" · "}</text>
+            <text fg={ink().soft} wrapMode="none">{seen().provider}</text>
+          </Show>
+        </box>
+      </box>
+      <box width="100%" height={1} flexShrink={0} flexDirection="row" justifyContent="space-between"
+        paddingLeft={sides().left} paddingRight={sides().right}>
+        <Keys api={api} parts={hints().left} color={ink().lit} />
+        <Keys api={api} parts={hints().right} color={ink().lit} />
+      </box>
+    </box>
+  )
+}
+
+// The switch in the settings turns the typing area back into the one the program draws, with
+// the face in its corner as before.
+function TypingArea(props: { api: TuiPluginApi; art?: Art; host: any; home?: boolean; onModel?: (model: Model) => void }) {
+  const Prompt = props.api.ui.Prompt
+  const Slot = props.api.ui.Slot
+  return (
+    <Show when={ownTyping(props.api)} fallback={
+      <Show when={props.home} fallback={
+        <Prompt
+          sessionID={props.host.session_id}
+          visible={props.host.visible}
+          disabled={props.host.disabled}
+          onSubmit={() => props.host.on_submit?.()}
+          ref={props.host.ref}
+          right={<Slot name="session_prompt_right" session_id={props.host.session_id} />}
+        />
+      }>
+        <Prompt ref={props.host.ref} right={<Slot name="home_prompt_right" />} placeholders={stockExamples} />
+      </Show>
+    }>
+      <Cable api={props.api} art={props.art} host={props.host} onModel={props.onModel} />
+    </Show>
+  )
+}
+
 export default {
   id: "green-code-look",
   async tui(api) {
@@ -548,6 +914,12 @@ export default {
       slots: {
         home_logo() {
           return <Home api={api} art={art()} model={model() ?? configModel(api)} />
+        },
+        home_prompt(_context, props) {
+          return <TypingArea api={api} art={art()} host={props} home onModel={setModel} />
+        },
+        session_prompt(_context, props) {
+          return <TypingArea api={api} art={art()} host={props} />
         },
         home_prompt_right() {
           return <PromptFace api={api} art={art()} state="idle" onModel={setModel} />
