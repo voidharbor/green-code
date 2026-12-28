@@ -716,8 +716,9 @@ function Menu(props: { api: TuiPluginApi; state: State }) {
 
   return (
     // Over the whole screen, like the menu this one is modelled on. The program's frame for
-    // dialogs is narrower, centred, and starts a quarter down the screen.
-    <box position="absolute" alignSelf="center" top={-size().height / 4} width={size().width} height={size().height}
+    // dialogs is narrower, centred, and starts a quarter down the screen. Whole rows only: left
+    // with half a row, the frame goes one down and this box does not follow it back up.
+    <box position="absolute" alignSelf="center" top={-Math.round(size().height / 4)} width={size().width} height={size().height}
       flexDirection="column" backgroundColor={theme().background}>
       <text fg={theme().text} flexShrink={0} wrapMode="none">{"▔".repeat(size().width)}</text>
       <box flexDirection="row" height={1} flexShrink={0} paddingLeft={2} gap={1}>

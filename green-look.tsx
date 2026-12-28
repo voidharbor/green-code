@@ -874,7 +874,7 @@ function Cable(props: { api: TuiPluginApi; art?: Art; host: any; onModel?: (mode
           </box>
         </box>
       </box>
-      <box width="100%" flexShrink={0} flexDirection="row" flexWrap="wrap" justifyContent="space-between"
+      <box width="100%" flexShrink={0} flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={2}
         paddingLeft={narrow() ? 1 : indent()} paddingRight={narrow() ? 1 : 2}>
         <box flexDirection="row" flexShrink={0} height={1}>
           <text fg={seen().agentColor ?? ink().bright} wrapMode="none">{seen().agent}</text>

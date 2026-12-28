@@ -3,7 +3,8 @@
 
 The look takes the engine's typing box apart and draws a cable around its text field. That
 leans on how this version of the engine builds the box, so these checks start the real full
-screen and read what it paints. A stand-in model server answers, so nothing leaves the computer.
+screen and read what it paints. The settings menu is measured here too: it has to cover the
+engine's frame for dialogs to the row. A stand-in model server answers, so nothing leaves the computer.
 Needs OpenCode 1.18.34 and node, and skips itself with exit 0 without them.
 """
 import fcntl
@@ -83,7 +84,8 @@ class Screen:
     # The engine paints with places and signs: go to a place, a sequence without a sign, or one sign.
     PAINT = re.compile(r"\x1b\[(\d+);(\d+)H|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[\]P_][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b.|(.)", re.DOTALL)
 
-    def __init__(self, folder, env, saved):
+    def __init__(self, folder, env, saved, rows=None, columns=None):
+        self.ROWS, self.COLUMNS = rows or self.ROWS, columns or self.COLUMNS
         self.painted = b""
         kept = folder / "state/opencode/kv.json"
         kept.parent.mkdir(exist_ok=True)
@@ -281,6 +283,51 @@ def no_face(folder, env):
         screen.stop()
 
 
+def tight(folder, env):
+    """Agent and model keep apart when the two just fill the row under the cable."""
+    config = json.loads((folder / "opencode.json").read_text())
+    config["provider"]["standin"]["name"] = "Stand-in with a long name"
+    (folder / "opencode-tight.json").write_text(json.dumps(config))
+    # "Build" and "Stub · Stand-in with a long name" are 37 cells, and the row loses 6 at its sides:
+    # at 43 columns the two fill it to the last cell and once stood there as one word.
+    for columns in (43, 44, 45):
+        screen = Screen(folder, {**env, "OPENCODE_CONFIG": str(folder / "opencode-tight.json")}, {}, columns=columns)
+        try:
+            screen.wait_for(CABLE)
+            screen.wait_for("Build", 10)
+            shown = screen.shown()
+            status = screen.row_with("Build")
+            apart = "Stub" not in status or re.search(r"Build {2,}Stub", status)
+            check(f"{columns} columns: the agent and the model keep apart", apart, shown)
+            check(f"{columns} columns: and the model's row is whole", "Stub · Stand-in with a long name" in shown, shown)
+        finally:
+            screen.stop()
+
+
+def menu(folder, env):
+    """The settings menu covers the screen from its first row to its last."""
+    (folder / "tui-menu.json").write_text(json.dumps({
+        "$schema": "https://opencode.ai/tui.json", "theme": "phosphor",
+        "plugin": [str(REPO / "green-look.tsx"), str(REPO / "green-config.tsx")],
+        "plugin_enabled": {"internal:home-tips": False},
+    }))
+    # A quarter of 38 rows ends on half a row, which once put the menu one row down and its keys off the screen.
+    for rows in (38, 40):
+        screen = Screen(folder, {**env, "OPENCODE_TUI_CONFIG": str(folder / "tui-menu.json")}, {}, rows=rows)
+        try:
+            screen.wait_for(CABLE)
+            screen.type("/config")
+            screen.type("\r")
+            check(f"{rows} rows: the settings menu opens", screen.wait_for("Search settings"), screen.shown())
+            os.write(screen.terminal, b"\x1b[B")
+            screen.wait_for("enter to change", 10)
+            lines = screen.shown().splitlines()
+            check(f"{rows} rows: it starts on the first row", "▔" in lines[0], screen.shown())
+            check(f"{rows} rows: and its keys are on the last", "enter to change" in lines[-1], screen.shown())
+        finally:
+            screen.stop()
+
+
 def engine_version():
     if not shutil.which("opencode"):
         return ""
@@ -326,6 +373,7 @@ def main():
         only = sys.argv[1:]
         for part, call in {
             "cable": lambda: cable(folder, env, model), "classic": lambda: classic(folder, env), "no_face": lambda: no_face(folder, env),
+            "tight": lambda: tight(folder, env), "menu": lambda: menu(folder, env),
         }.items():
             if not only or part in only:
                 call()
