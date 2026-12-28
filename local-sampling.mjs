@@ -1,3 +1,4 @@
+import { writeSync } from "node:fs"
 import { join, resolve } from "node:path"
 
 // green-code's own models: Ollama on this computer, or the model server the person is signed in to.
@@ -36,10 +37,34 @@ function withoutMemory(text, files) {
   }).join("")
 }
 
+// The engine ends a turn whose answer ran into a size limit as if the work were finished. A
+// program that started the run would see a normal end, so the run says it in this one line.
+const cutNotice =
+  "The last answer was cut off at its size limit, so this run ended before the work was finished. Ask again for what is left, in smaller steps."
+
 export default {
   id: "green-code-local-sampling",
   async server() {
+    // How the last answer of each chat ended, and the chats that a subagent works in.
+    const ended = new Map()
+    const below = new Set()
+    const inRun = process.env.GREEN_CODE_RUN === String(process.pid)
     return {
+      event: async ({ event }) => {
+        const info = event?.properties?.info
+        if (event?.type === "session.created" || event?.type === "session.updated") {
+          if (info?.parentID) below.add(info.id)
+        } else if (event?.type === "message.updated") {
+          // A cut answer that still holds a whole tool call does not end the turn. The answer
+          // after it is then the last one.
+          if (info?.role === "assistant" && info.finish) ended.set(info.sessionID, info.finish)
+        } else if (event?.type === "session.idle") {
+          const chat = event.properties?.sessionID
+          const cut = ended.get(chat) === "length"
+          ended.delete(chat)
+          if (inRun && cut && !below.has(chat)) writeSync(2, cutNotice + "\n")
+        }
+      },
       "chat.params": async ({ model }, params) => {
         if (ours.includes(model.providerID)) {
           // Ollama's compatible endpoint needs these model settings on each request.

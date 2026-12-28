@@ -86,7 +86,7 @@ It runs with `--auto` here too: the model edits files and runs commands on your 
 | `claude-import.py` | `green-code import`. Needs Python 3. |
 | `rules.md` | What the model is told in every chat: how to write the code and how to hand the work over. See "Rules the model follows". |
 | `AGENTS.md` | For a coding agent that changes green-code itself: how to test and what not to break. |
-| `local-sampling.mjs` | Sends temperature 0.7 and top_p 0.8 with every request to the Ollama models, on this machine or on the server. Ollama's OpenAI-compatible endpoint needs them on each request. For a model that is not green-code's own, it takes the text about your Claude memory notes out of what is sent. |
+| `local-sampling.mjs` | Sends temperature 0.7 and top_p 0.8 with every request to the Ollama models, on this machine or on the server. Ollama's OpenAI-compatible endpoint needs them on each request. For a model that is not green-code's own, it takes the text about your Claude memory notes out of what is sent. In `green-code run` it also prints one line on the error output when the last answer was cut off at its size limit. |
 | `install.sh` | Sets up OpenCode 1.18.34, green-code and the `green-code` command on a Mac or Linux computer, then starts the sign-in. |
 | `tests/` | `bash tests/run.sh` checks the launcher against a fake server. It needs Python 3. |
 
@@ -207,6 +207,7 @@ green-code run "Add a --json flag to report.py and a test for it"
 
 - It works in the current folder, runs until the task is done and prints the model's messages. The last message ends with the hand-off note above. Search the output for the line `HAND-OFF`.
 - Standard input is not read when a program starts green-code, so an input that stays open cannot make a run wait. To add piped text to the task, put `--stdin` among the words: `git diff | green-code run --stdin "review this"`. Input from a file (`< notes.txt`) is always read, and a person typing at a terminal can pipe without `--stdin`.
+- One answer of the model can hold only so much, and a long chat can fill the model's window. When the last answer of a run was cut off that way, the run still ends with status 0, as the engine does. green-code then prints one line on the error output: "The last answer was cut off at its size limit, so this run ended before the work was finished. Ask again for what is left, in smaller steps." Nothing of the cut step was saved, and there is no hand-off note.
 - `green-code run --format json "..."` prints JSON events instead of text.
 - `green-code run -c "..."` goes on in the last session. `-s ID` goes on in a given one.
 - The launcher tells the model server who started it, in the header `X-Green-Code-Agent`: the name in `GREEN_CODE_AGENT` if you set one, `codex`, `gemini` or `claude-code` when one of those started it, `green-code` when its own model did, otherwise `person` or `program`. It is a label for the server's screens and log, not a permission.

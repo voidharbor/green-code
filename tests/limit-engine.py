@@ -16,6 +16,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 VERSION = "1.18.34"
+NOTICE = ("The last answer was cut off at its size limit, so this run ended before the work was finished. "
+          "Ask again for what is left, in smaller steps.")
 ENGINE_MOST = 32000  # the engine asks for no more than this, whatever the config says
 
 passed = failed = 0
@@ -32,7 +34,10 @@ def check(name, good, detail=""):
 
 
 class Model:
-    """Plays its script in order: (how the answer ends, tokens read, tokens written)."""
+    """Plays its script in order: (how the answer ends, tokens read, tokens written).
+
+    "command, then cut" is an answer that holds a whole tool call and is cut after it.
+    """
 
     def __init__(self):
         self.requests = []
@@ -49,7 +54,9 @@ class Model:
                 # Only the chat itself follows the script, not its title or its summary.
                 end, read, written = model.script.pop(0) if body.get("tools") and model.script else ("stop", 10, 2)
                 delta = {"role": "assistant", "content": "STUB"}
-                if end == "tool_calls":
+                with_command = end in ("tool_calls", "command, then cut")
+                end = "length" if end == "command, then cut" else end
+                if with_command:
                     arguments = json.dumps({"command": "true", "description": "nothing"})
                     delta = {"role": "assistant", "content": "", "tool_calls": [
                         {"index": 0, "id": "call_1", "type": "function", "function": {"name": "bash", "arguments": arguments}}]}
@@ -100,18 +107,21 @@ def main():
             "OPENCODE_CONFIG": str(folder / "opencode.json"), "OPENCODE_CONFIG_DIR": str(folder / "kit"),
         }
 
-        def run(limit, script):
+        def run(limit, script, as_run=True):
             """The chat requests, the summary requests, how each step ended, and the finished run."""
             (folder / "opencode.json").write_text(json.dumps({
                 "$schema": "https://opencode.ai/config.json", "compaction": ours["compaction"],
+                "plugin": [str(REPO / "local-sampling.mjs")],
                 "enabled_providers": ["ollama"], "model": "ollama/stub", "small_model": "ollama/stub",
                 "provider": {"ollama": {"name": "Own", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": model.address},
                                         "models": {"stub": {"name": "Stub", "tool_call": True, "limit": limit}}}},
             }))
             model.requests.clear()
             model.script = list(script)
-            done = subprocess.run(["opencode", "run", "--auto", "--format", "json", "say hello"], cwd=folder / "project", env=env,
-                                  capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=180)
+            # The launcher hands the engine its own process number in this way, with exec.
+            start = 'export GREEN_CODE_RUN=$$; exec "$@"' if as_run else 'export GREEN_CODE_RUN=1; exec "$@"'
+            done = subprocess.run(["sh", "-c", start, "sh", "opencode", "run", "--auto", "--format", "json", "say hello"],
+                                  cwd=folder / "project", env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=180)
             chats = [body for body in model.requests if body.get("tools")]
             summaries = [body for body in model.requests if "Here is the conversation so far" in json.dumps(body["messages"][-1])]
             ends = [json.loads(line)["part"].get("reason") for line in done.stdout.splitlines() if '"step_finish"' in line]
@@ -135,6 +145,18 @@ def main():
         chats, summaries, ends, done = run(limit, [("length", 100, limit["output"])])
         check("an answer cut at the limit ends the run as if it were finished", ends == ["length"] and done.returncode == 0,
               f"{ends} {done.returncode} {done.stderr[-600:]}")
+        check("and the run says so in one line on the error output", done.stderr.count(NOTICE + "\n") == 1, done.stderr[-600:])
+        check("which leaves the output for programs as it was", NOTICE not in done.stdout, done.stdout[-300:])
+        chats, summaries, ends, done = run(limit, [("length", 100, limit["output"])], as_run=False)
+        check("a start that is not a run of ours says nothing", ends == ["length"] and NOTICE not in done.stderr, done.stderr[-600:])
+        chats, summaries, ends, done = run(limit, [("stop", 100, 50)])
+        check("a finished answer gets no such line", ends == ["stop"] and NOTICE not in done.stderr, done.stderr[-600:])
+        chats, summaries, ends, done = run(limit, [("tool_calls", 100, 50), ("stop", 200, 5)])
+        check("and neither does a finished run with a command in it", ends == ["tool-calls", "stop"] and NOTICE not in done.stderr,
+              f"{ends} {done.stderr[-600:]}")
+        chats, summaries, ends, done = run(limit, [("command, then cut", 100, limit["output"]), ("stop", 200, 5)])
+        check("a cut answer that holds a whole command does not end the run, so nothing is said",
+              ends == ["length", "stop"] and NOTICE not in done.stderr, f"{ends} {done.stderr[-600:]}")
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     print(f"{passed} passed, {failed} failed")

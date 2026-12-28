@@ -721,6 +721,9 @@ launch() {
     for name in GREEN_CODE_ULTRA ${!GREEN_CODE_HELPER@}; do
         unset "$name"
     done
+    # Only a run says on the error output that its last answer was cut off. The full screen
+    # shares that output with what it draws.
+    unset GREEN_CODE_RUN
     # What "green-code import" wrote: this person's own skills, commands and MCP servers.
     if [[ -d $settings/kit ]]; then
         export OPENCODE_CONFIG_DIR="$settings/kit"
@@ -766,6 +769,8 @@ launch() {
         fi
         leave_note run "$@"
         pin_providers
+        # The engine keeps this process number. A command the model starts has another one.
+        export GREEN_CODE_RUN=$$
         # Written this way because bash 3.2 takes an empty list for an unset one.
         exec opencode run ${auto:+"$auto"} ${words[@]+"${words[@]}"}
     fi

@@ -66,6 +66,12 @@ fi
 [[ -z ${OPENCODE_RECORD:-} ]] || echo "${GREEN_CODE_CHECK_RULE-unset}" > "$OPENCODE_RECORD-check"
 [[ -z ${OPENCODE_RECORD:-} ]] || echo "${GREEN_CODE_VENICE-unset}" > "$OPENCODE_RECORD-venice"
 [[ -z ${OPENCODE_RECORD:-} ]] || echo "${OPENCODE_CONFIG_CONTENT-unset}" > "$OPENCODE_RECORD-pin"
+# A run says when its last answer was cut off: yes only when the number is its own.
+if [[ -n ${OPENCODE_RECORD:-} ]]; then
+    run=${GREEN_CODE_RUN-unset}
+    [[ $run != "$$" ]] || run=yes
+    echo "$run" > "$OPENCODE_RECORD-run"
+fi
 # Whether it may ask a stronger model: yes only when the number is its own.
 if [[ -n ${OPENCODE_RECORD:-} ]]; then
     ultra=${GREEN_CODE_ULTRA-unset}
@@ -297,6 +303,23 @@ for words in '' 'run hello' serve 'attach http://127.0.0.1:4096' 'session list';
     same "a file named from outside is dropped for: green-code $words" 'unset' "$(memory_seen)"
 done
 rm -f "$record-memory"
+
+echo 'Only a run tells its caller that an answer was cut off'
+run_seen() { cat "$record-run" 2>/dev/null || echo 'opencode was not started'; }
+for words in 'run hello' 'run --format json hello' 'run --variant fast -- hello'; do
+    rm -f "$record" "$record-run"
+    # shellcheck disable=SC2086
+    (cd "$box/project" && in_box GREEN_CODE_RUN=1 "$shell" "$launcher" $words < /dev/null > /dev/null 2>&1)
+    same "the engine is told that it is a run for: green-code $words" 'yes' "$(run_seen)"
+done
+# The full screen draws on the same output, and a server has nobody reading it.
+for words in '' serve 'attach http://127.0.0.1:4096' models 'session list' "$box/project"; do
+    rm -f "$record" "$record-run"
+    # shellcheck disable=SC2086
+    (cd "$box/project" && in_box GREEN_CODE_RUN=1 "$shell" "$launcher" $words < /dev/null > /dev/null 2>&1)
+    same "and not for: green-code $words" 'unset' "$(run_seen)"
+done
+rm -f "$record-run"
 
 echo 'Standard input of a run'
 input_seen() { cat "$record-input" 2>/dev/null || echo 'opencode was not started'; }
