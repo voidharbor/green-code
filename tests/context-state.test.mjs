@@ -30,7 +30,7 @@ const all = state(copy, normal, limit)
 const defaultRow = {
   value: "default",
   title: "131,072 tokens (default)",
-  description: "The window the server gives this model. No reload.",
+  description: "The window green-code uses unless you pick another. No reload.",
 }
 const limitRow = {
   value: "64k",
@@ -132,4 +132,15 @@ test("a pick saves only the next start's choice and /config reads the saved wind
   assert.equal(contextSummary(), "262,144 tokens")
   writeFileSync(context, "bad\n64k")
   assert.equal(contextSummary(), "default")
+})
+
+test("a larger window on the same server model reloads nothing", () => {
+  const more = model("NAME-256k", 262144, "NAME")
+  const choices = contextChoices(state(more, normal, limit), "256k", "")
+  assert.equal(choices.current, "256k")
+  assert.deepEqual(choices.options.map((option) => option.description).slice(0, 3), [
+    limitRow.description,
+    defaultRow.description,
+    "Same model, more room. A full window reads slower. No reload.",
+  ])
 })

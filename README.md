@@ -175,11 +175,12 @@ The context window is how much chat and file text the model can hold at once. Ty
 
 | Window | What changes |
 |---|---|
-| Default | The window the server gives this model. Nothing reloads. |
-| A limit inside green-code | Same model, same server. green-code tidies the chat up earlier, so turns stay short and quick. Nothing reloads. |
+| Default | The window green-code uses unless you pick another. Nothing reloads. |
+| A smaller limit inside green-code | Same model, same server. green-code tidies the chat up earlier, so turns stay short and quick. Nothing reloads. |
+| A larger limit inside green-code | Same model, same server, more room before the chat is tidied up. A full window takes longer to read. Nothing reloads. |
 | Another copy on the server | More room, slower answers. Switching reloads the model, about half a minute, and again when you switch back. Two people on different windows both wait on every turn. |
 
-Measured on one 16 GB card with a 35B model at 2 bits, single runs: a short chat is written at about 124 tokens a second in a 65,536 window and at about 126 in a 131,072 window, so the larger window costs nothing until it fills. With 112,000 tokens loaded it writes about 109 a second. A 262,144 window writes about 86 a second, 75 when full.
+Measured on one 16 GB card with a 35B model at 2 bits, single runs: a short chat is written at about 124 tokens a second in a 65,536 window and at about 126 in a 131,072 window, so the larger window costs nothing until it fills. With 112,000 tokens loaded it writes about 109 a second. Reading a full 131,072 window for the first time takes about 30 seconds, a full 262,144 window about 70.
 
 From the terminal, use `green-code settings context 64k` for 65,536 tokens, `green-code settings context 256k` for 262,144, or `green-code settings context default` to clear the choice. The choice takes effect the next time green-code starts. A chat that is already open keeps its window.
 

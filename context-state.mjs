@@ -16,8 +16,9 @@ export function contextSummary() {
 
 // One line a row is all the list shows. The README has the long form.
 const descriptions = {
-  default: "The window the server gives this model. No reload.",
-  limit: "Same model, tidied up sooner. Turns stay quick. No reload.",
+  default: "The window green-code uses unless you pick another. No reload.",
+  less: "Same model, tidied up sooner. Turns stay quick. No reload.",
+  more: "Same model, more room. A full window reads slower. No reload.",
   copy: "More room, slower answers. Reloads the model on every switch.",
 }
 
@@ -40,8 +41,9 @@ function windowRows({ provider, config }) {
     const size = windowSize(model)
     if (size === undefined) continue
     // The key names the entry. api.id is the name actually requested from the server.
-    const limit = model.api?.id ? model.api.id !== id : size < base
-    windows.push({ value, size, description: limit ? descriptions.limit : descriptions.copy })
+    const own = model.api?.id ? model.api.id !== id : size < base
+    const kind = !own ? "copy" : size < base ? "less" : "more"
+    windows.push({ value, size, description: descriptions[kind] })
   }
   return windows.sort((a, b) => a.size - b.size)
 }
