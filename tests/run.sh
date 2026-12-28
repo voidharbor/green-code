@@ -65,6 +65,7 @@ fi
 [[ -z ${OPENCODE_RECORD:-} ]] || echo "${GREEN_CODE_MEMORY-unset}" > "$OPENCODE_RECORD-memory"
 [[ -z ${OPENCODE_RECORD:-} ]] || echo "${GREEN_CODE_CHECK_RULE-unset}" > "$OPENCODE_RECORD-check"
 [[ -z ${OPENCODE_RECORD:-} ]] || echo "${GREEN_CODE_VENICE-unset}" > "$OPENCODE_RECORD-venice"
+[[ -z ${OPENCODE_RECORD:-} ]] || echo "${OPENCODE_CONFIG_CONTENT-unset}" > "$OPENCODE_RECORD-pin"
 # Whether it may ask a stronger model: yes only when the number is its own.
 if [[ -n ${OPENCODE_RECORD:-} ]]; then
     ultra=${GREEN_CODE_ULTRA-unset}
@@ -474,6 +475,8 @@ provider 'venice on, a program names a provider' unset GREEN_CODE_VENICE=venice
 launch '' run hello
 same 'venice on: run keeps its arguments' 'args: [run] [--auto] [hello]' "$(recorded | head -n 1)"
 same 'venice on: run stays quiet' '' "$out"
+same 'not signed in: the list of providers is pinned to the local one' '{"enabled_providers": ["ollama"]}' "$(cat "$record-pin" 2>/dev/null)"
+rm -f "$record-pin"
 launch '' auth login --provider venice
 same 'venice on: the key prompt of the engine is reached as typed' 'args: [auth] [login] [--provider] [venice]' "$(recorded | head -n 1)"
 for words in 'venice maybe' venice; do
@@ -1965,8 +1968,22 @@ refused() {
     same "$1: status" 1 "$rc"
     has "$1: says why" "$no_venice" "${out//$'\r'/}"
 }
+pin_seen() { cat "$record-pin" 2>/dev/null || echo 'opencode was not started'; }
+ours='{"enabled_providers": ["deepthought"]}'
 typed --
 same 'nothing set: a person at the full screen gets none' unset "$(venice_seen)"
+same 'nothing set: the list of providers is pinned to ours' "$ours" "$(pin_seen)"
+# A project's own config is read after green-code's. The pin is read last.
+for words in '' 'run hello' serve models 'attach http://127.0.0.1:4096' 'run --attach http://127.0.0.1:4096 hello'; do
+    rm -f "$record-pin"
+    # shellcheck disable=SC2086
+    launch '' $words
+    same "a program, green-code $words: the list is pinned to ours" "$ours" "$(pin_seen)"
+    rm -f "$record-pin"
+    # shellcheck disable=SC2086
+    (cd "$box/project" && in_box OPENCODE_CONFIG_CONTENT='{"enabled_providers": ["venice"], "model": "venice/some-model"}' "$shell" "$launcher" $words < /dev/null > /dev/null 2>&1)
+    same "a program, green-code $words: what a caller put there is replaced" "$ours" "$(pin_seen)"
+done
 typed -- run -m venice/some-model hello
 refused 'nothing set: a person who names a Venice model'
 same 'nothing set: and the engine is not started' 'opencode was not started' "$(venice_seen)"
@@ -1977,6 +1994,12 @@ for words in '' '-c' '-m venice/some-model' 'run hello' 'run -m venice/some-mode
     typed -- $words
     same "on, a person: green-code $words" venice "$(venice_seen)"
 done
+typed --
+same 'on, a person: the pin names Venice too' '{"enabled_providers": ["deepthought", "venice"]}' "$(pin_seen)"
+typed CLAUDECODE=1 --
+same 'on, an agent: the pin names ours alone' "$ours" "$(pin_seen)"
+typed -- serve
+same 'on, a person who starts a server: the pin names ours alone' "$ours" "$(pin_seen)"
 typed -- run -m venice/some-model hello
 same 'on, a person: the model is passed on as typed' 'args: [run] [--auto] [-m] [venice/some-model] [hello]' "$(recorded | head -n 1)"
 lacks 'on, a person: nothing is said' 'Venice' "$out"
@@ -2037,7 +2060,7 @@ same 'a person, a space after the word' venice "$(venice_seen)"
 printf 'on\noff\n' > "$settings/venice"
 typed --
 same 'a person, only the first line counts' venice "$(venice_seen)"
-rm -f "$settings/venice" "$record-venice"
+rm -f "$settings/venice" "$record-venice" "$record-pin"
 
 echo 'Sign out'
 token=$(cat "$settings/token")

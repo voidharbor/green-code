@@ -664,6 +664,16 @@ need_venice() {
         'They are for a person at a terminal, switched on with: green-code settings venice on'
 }
 
+# A project's own config, in its folder or its .opencode folder, is read after green-code's
+# and could name any provider that has a key on this computer, for any kind of start. What
+# is set here the engine reads last of all, so the list of providers stays the one decided
+# above. What a caller put there is replaced.
+pin_providers() {
+    local own=ollama
+    [[ ${OPENCODE_CONFIG:-} != "$settings/opencode.json" ]] || own=deepthought
+    export OPENCODE_CONFIG_CONTENT="{\"enabled_providers\": [\"$own\"${GREEN_CODE_VENICE:+, \"venice\"}]}"
+}
+
 launch() {
     local auto=--auto choice= check= venice= name
     # exec skips the EXIT trap.
@@ -750,6 +760,7 @@ launch() {
             exec < /dev/null
         fi
         leave_note run "$@"
+        pin_providers
         # Written this way because bash 3.2 takes an empty list for an unset one.
         exec opencode run ${auto:+"$auto"} ${words[@]+"${words[@]}"}
     fi
@@ -763,6 +774,7 @@ launch() {
             own_title
             leave_note attach "$@"
         fi
+        pin_providers
         exec opencode "$@"
     fi
     # For the greeting on the start screen, so only the full screen view gets it.
@@ -780,6 +792,7 @@ launch() {
     fi
     need_venice "$@"
     leave_note screen "$@"
+    pin_providers
     exec opencode ${auto:+"$auto"} "$@"
 }
 
