@@ -2,6 +2,8 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import {
+  activityOf,
+  activityText,
   brainRows,
   brainWidth,
   engineThemes,
@@ -537,4 +539,139 @@ test("themeFor finds the first theme whose shown name holds what was typed", () 
   assert.equal(themeFor(choices, ""), undefined)
   assert.equal(themeFor(choices, undefined), undefined)
   assert.equal(themeFor([], "x"), undefined)
+})
+
+// The shapes below are those the engine gives a plugin while a request runs, with times in milliseconds.
+const question = { id: "ask", role: "user", time: { created: 1000 } }
+const reply = (id, created, completed) => ({ id, role: "assistant", time: { created, completed } })
+const stepStart = { id: "s1", type: "step-start" }
+const stepFinish = { id: "s2", type: "step-finish", reason: "tool-calls" }
+const thought = (start, end) => ({ id: "r1", type: "reasoning", text: "x", time: { start, end } })
+const said = (start, end) => ({ id: "t1", type: "text", text: "x", time: { start, end } })
+const call = (status, time, more = {}) => ({ id: more.id ?? "c1", type: "tool", tool: more.tool ?? "bash", state: { status, input: {}, title: more.title, time } })
+const doing = (messages, parts = {}, options = {}) =>
+  activityOf({ busy: true, messages, parts: (id) => parts[id] ?? [], now: 60_000, ...options })
+const phaseOf = (list, options) => {
+  const { phase, since, detail } = doing([question, reply("a1", 1100)], { a1: list }, options)
+  return [phase, since, detail]
+}
+
+test("activityOf is empty while the chat is idle", () => {
+  assert.equal(doing([question, reply("a1", 1100)], { a1: [call("running", { start: 2000 })] }, { busy: false }), undefined)
+  assert.equal(doing([], {}, { busy: false }), undefined)
+})
+
+test("activityOf waits until the first part of an answer is there", () => {
+  assert.deepEqual(phaseOf([]), ["waiting", 1100, undefined])
+  assert.deepEqual(phaseOf([stepStart]), ["waiting", 1100, undefined])
+  assert.equal(doing([question]).phase, "waiting")
+  assert.equal(doing([question]).since, 1000)
+})
+
+test("activityOf in a chat with no messages counts from the first look", () => {
+  const first = doing([], {}, { now: 5000 })
+  assert.equal(first.phase, "waiting")
+  assert.equal(first.since, 5000)
+  assert.equal(doing([], {}, { now: 9000, before: first }).since, 5000)
+})
+
+test("activityOf tells thoughts and words apart", () => {
+  assert.deepEqual(phaseOf([stepStart, thought(2000)]), ["thinking", 2000, undefined])
+  assert.deepEqual(phaseOf([stepStart, thought(2000, 3000), said(3000)]), ["writing", 3000, undefined])
+  assert.deepEqual(phaseOf([stepStart, said(2000, 3000), thought(3000)]), ["thinking", 3000, undefined])
+})
+
+test("activityOf does not wait for the model once the last words of an answer are in", () => {
+  assert.deepEqual(phaseOf([stepStart, thought(2000, 3000), said(3000, 4000)]), ["writing", 3000, undefined])
+  assert.deepEqual(phaseOf([stepStart, said(3000, 4000), { ...stepFinish, reason: "stop" }]), ["writing", 3000, undefined])
+})
+
+test("activityOf names the tool that runs, also while the text in front of it is still open", () => {
+  assert.deepEqual(phaseOf([stepStart, said(3000), call("running", { start: 4000 })]), ["command", 4000, "bash"])
+  assert.deepEqual(phaseOf([call("running", { start: 4000 }), said(3000, 5000)]), ["command", 4000, "bash"])
+  assert.deepEqual(phaseOf([call("running", { start: 4000 }, { tool: "task", title: "Look around" })]), ["command", 4000, "task: Look around"])
+})
+
+test("activityOf cleans and cuts the title of a tool", () => {
+  const titled = (title) => phaseOf([call("running", { start: 1 }, { tool: "task", title })])[2]
+  assert.equal(titled("a\x1b[31m\nb\u202e\tc"), "task: a[31m b c")
+  assert.equal(titled("x".repeat(34)), "task: " + "x".repeat(34))
+  assert.equal(titled("x".repeat(35)), "task: " + "x".repeat(33) + "…")
+  assert.equal([...titled("🟢".repeat(80))].length, 40)
+})
+
+test("activityOf counts a call that is being written from when it was first seen", () => {
+  const list = [stepStart, said(3000), call("pending")]
+  assert.deepEqual(phaseOf(list, { now: 5000 }), ["preparing", 5000, "bash"])
+  const before = doing([question, reply("a1", 1100)], { a1: list }, { now: 5000 })
+  assert.deepEqual(phaseOf(list, { now: 9000, before }), ["preparing", 5000, "bash"])
+  // The next call starts its own count.
+  const next = [stepStart, call("completed", { start: 6000, end: 7000 }), call("pending", undefined, { id: "c2", tool: "write" })]
+  assert.deepEqual(phaseOf(next, { now: 9000, before }), ["preparing", 9000, "write"])
+})
+
+test("activityOf with several tools stays on the first one that still runs", () => {
+  const one = (status, time) => call(status, time, { id: "c1", tool: "bash" })
+  const two = (status, time) => call(status, time, { id: "c2", tool: "read" })
+  assert.deepEqual(phaseOf([one("running", { start: 4000 }), two("pending")]), ["command", 4000, "bash"])
+  assert.deepEqual(phaseOf([one("running", { start: 4000 }), two("running", { start: 5000 })]), ["command", 4000, "bash"])
+  assert.deepEqual(phaseOf([one("running", { start: 4000 }), two("completed", { start: 5000, end: 6000 })]), ["command", 4000, "bash"])
+  assert.deepEqual(phaseOf([one("completed", { start: 4000, end: 7000 }), two("running", { start: 5000 })]), ["command", 5000, "read"])
+  assert.deepEqual(phaseOf([one("completed", { start: 4000, end: 7000 }), two("error", { start: 5000, end: 6000 })]), ["between", 7000, undefined])
+})
+
+test("activityOf goes on counting from the end of a command when the next answer opens", () => {
+  const done = [stepStart, said(3000, 4000), call("completed", { start: 4000, end: 7000 })]
+  assert.deepEqual(phaseOf(done), ["between", 7000, undefined])
+  assert.deepEqual(phaseOf([...done, stepFinish]), ["between", 7000, undefined])
+  const messages = [question, reply("a1", 1100, 7100), reply("a2", 7200)]
+  const next = doing(messages, { a1: [...done, stepFinish] })
+  assert.deepEqual([next.phase, next.since], ["between", 7000])
+  assert.equal(doing(messages, { a1: [...done, stepFinish], a2: [stepStart, thought(9000)] }).phase, "thinking")
+  assert.equal(doing(messages).since, 7200)
+})
+
+test("activityOf stays with a running answer when another message waits behind it", () => {
+  const later = { id: "ask2", role: "user", time: { created: 5000 } }
+  const running = { a1: [call("running", { start: 4000 })] }
+  assert.equal(doing([question, reply("a1", 1100), later], running).phase, "command")
+  // Once that answer is done or stopped, the message is what is sent.
+  const sent = doing([question, reply("a1", 1100, 6000), later], running)
+  assert.deepEqual([sent.phase, sent.since], ["waiting", 6000])
+  const stopped = { ...reply("a1", 1100), error: { name: "MessageAbortedError" } }
+  assert.deepEqual([doing([question, stopped, later], running).phase, doing([question, stopped, later], running).since], ["waiting", 5000])
+})
+
+test("activityOf is empty, never an exception, on broken input", () => {
+  assert.equal(doing(undefined), undefined)
+  assert.equal(doing([null]), undefined)
+  assert.equal(doing([question, reply("a1", 1100)], {}, { parts: undefined }), undefined)
+  assert.equal(doing([question, reply("a1", 1100)], { a1: [null] }), undefined)
+  assert.equal(doing([question, reply("a1", 1100)], { a1: [{ type: "tool" }] })?.phase, "between")
+})
+
+test("activityText says each phase in plain words", () => {
+  const line = (phase, detail) => activityText({ phase, since: 1000, detail }, 13_400)
+  assert.equal(line("waiting"), "waiting for the model · 12 s")
+  assert.equal(line("between"), "waiting for the model · 12 s")
+  assert.equal(line("thinking"), "thinking · 12 s")
+  assert.equal(line("writing"), "writing")
+  assert.equal(line("preparing", "write"), "preparing write · 12 s")
+  assert.equal(line("command", "bash"), "running bash · 12 s")
+  assert.equal(line("command", ""), "running a command · 12 s")
+  assert.equal(activityText(undefined, 13_400), "")
+})
+
+test("activityText shows the time from two seconds on, and minutes from sixty", () => {
+  const after = (ms) => activityText({ phase: "thinking", since: 1000 }, 1000 + ms)
+  assert.equal(after(0), "thinking")
+  assert.equal(after(1999), "thinking")
+  assert.equal(after(2000), "thinking · 2 s")
+  assert.equal(after(59_999), "thinking · 59 s")
+  assert.equal(after(60_000), "thinking · 1 m 00 s")
+  assert.equal(after(65_000), "thinking · 1 m 05 s")
+  assert.equal(after(3_725_000), "thinking · 62 m 05 s")
+  // The clock was set back, or there is no time at all.
+  assert.equal(after(-5000), "thinking")
+  assert.equal(activityText({ phase: "thinking" }, 5000), "thinking")
 })

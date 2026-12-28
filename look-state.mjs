@@ -311,3 +311,81 @@ export function themeFor(choices, query) {
   const words = String(query ?? "").trim().toLowerCase()
   return words ? choices.find((choice) => choice.title.toLowerCase().includes(words))?.value : undefined
 }
+
+// What a running request is doing: one phase, since when, and the tool it is about.
+//
+//   waiting    nothing came back from the model yet
+//   thinking   the model's thoughts come in
+//   writing    its words come in
+//   preparing  it writes the call of a tool, which for a long file takes a while
+//   command    a tool runs
+//   between    a tool is done and the model is asked again
+//
+// The engine opens an empty answer before it sends a request, and an answer gets its first part
+// only with the first words from the server. After each round of tools it opens a new answer.
+
+function toolTitle(part) {
+  const words = [part.tool, part.state.title].filter(Boolean).join(": ")
+  // The model writes the title, and a terminal acts on some of the characters it could put in.
+  const letters = [...words.replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, "").trim()]
+  return letters.length > 40 ? letters.slice(0, 39).join("") + "…" : letters.join("")
+}
+
+// `parts` gives the parts of a message by its id. `before` is what this function answered last:
+// a phase the engine gives no time for began when it was first seen.
+export function activityOf({ busy, messages, parts, now, before }) {
+  if (!busy) return undefined
+  const doing = (phase, since, id, detail) => ({
+    phase,
+    since: since ?? (before?.phase === phase && before.id === id ? before.since : now),
+    detail,
+    id,
+  })
+  try {
+    const shown = (message) => parts(message.id).filter((part) => ["reasoning", "text", "tool"].includes(part.type))
+    const lastEnd = (list) => list.map((part) => part.time?.end ?? part.state?.time?.end).filter(Boolean).sort((a, b) => a - b).at(-1)
+    const at = messages.findLastIndex((message) => message.role === "assistant")
+    const answer = messages[at]
+    const newest = messages.at(-1)
+    if (!answer) return doing("waiting", newest?.time.created, newest?.id)
+    // A message sent while an answer still runs waits its turn, and the answer goes on.
+    if (newest !== answer && (answer.time.completed || answer.error)) {
+      return doing("waiting", Math.max(newest.time.created, answer.time.completed ?? 0), newest.id)
+    }
+
+    const list = shown(answer)
+    const last = list.at(-1)
+    if (!last) {
+      const earlier = messages[at - 1]
+      if (earlier?.role !== "assistant") return doing("waiting", answer.time.created, answer.id)
+      return doing("between", lastEnd(shown(earlier)) ?? answer.time.created, answer.id)
+    }
+    const words = () => doing(last.type === "text" ? "writing" : "thinking", last.time?.start, last.id)
+    if (last.type !== "tool" && !last.time?.end) return words()
+    // Of several tools at once the first one still running counts, so the time does not jump
+    // back with each new one. A text in front of a tool stays open until the whole answer is in.
+    const running = list.find((part) => part.state?.status === "running")
+    if (running) return doing("command", running.state.time?.start, running.id, toolTitle(running))
+    const pending = list.findLast((part) => part.state?.status === "pending")
+    if (pending) return doing("preparing", undefined, pending.id, toolTitle(pending))
+    // The last words end a moment before the chat is idle. Nothing is waited for then.
+    if (last.type !== "tool") return words()
+    return doing("between", lastEnd(list), answer.id)
+  } catch {
+    // The line is decoration too: a shape a newer version changed must not take the screen down.
+    return undefined
+  }
+}
+
+export function activityText(activity, now) {
+  if (!activity) return ""
+  const { phase, since, detail } = activity
+  // Words that come in are seen on the screen, so they need no clock.
+  if (phase === "writing") return "writing"
+  const tool = detail || "a command"
+  const words = { thinking: "thinking", preparing: `preparing ${tool}`, command: `running ${tool}` }[phase] ?? "waiting for the model"
+  const seconds = Math.floor((now - since) / 1000)
+  if (!(seconds >= 2)) return words
+  if (seconds < 60) return `${words} · ${seconds} s`
+  return `${words} · ${Math.floor(seconds / 60)} m ${String(seconds % 60).padStart(2, "0")} s`
+}
