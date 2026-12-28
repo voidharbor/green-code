@@ -117,9 +117,9 @@ test("parseVenice is on only for the word on", () => {
   for (const text of ["off", "ON", "", "yes", "venice", "\non", "on off", undefined, 1]) assert.equal(parseVenice(text), "off", String(text))
 })
 
-test("parseProjectCheck is on only for the word on", () => {
-  for (const text of ["on", "on\n", " on \t", "on\noff"]) assert.equal(parseProjectCheck(text), "on", text)
-  for (const text of ["off", "ON", "", "yes", "\non", "on off", "on\r\n", undefined, 1]) assert.equal(parseProjectCheck(text), "off", String(text))
+test("parseProjectCheck is off only for the word off on the first line", () => {
+  for (const text of ["off", "off\n", "off ", " off \t", "off\non"]) assert.equal(parseProjectCheck(text), "off", text)
+  for (const text of ["on", "ON", "", "yes", "OFF", "\noff", "on\noff", "on off", "off\r\n", undefined, 1]) assert.equal(parseProjectCheck(text), "on", String(text))
 })
 
 test("fit shortens with one ellipsis", () => {

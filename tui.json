@@ -6,7 +6,8 @@
     "./chrome-toggle.mjs",
     "./green-look.tsx",
     "./green-attached.tsx",
-    "./green-config.tsx"
+    "./green-config.tsx",
+    "./green-context.tsx"
   ],
   "plugin_enabled": {
     "internal:home-tips": false

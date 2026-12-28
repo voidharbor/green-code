@@ -1,14 +1,13 @@
 /** @jsxImportSource @opentui/solid */
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
 import type { TuiPluginApi, TuiPluginModule } from "@opencode-ai/plugin/tui"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createRoot, createSignal, For, Index, onCleanup, Show, untrack } from "solid-js"
 import {
   clean, createEffortWatch, createHostedWatch, effortChoices, fit, helperEffort, hintRow, lastUsage, move, nameRoom, nextValue, onMessageMs,
-  parseAutoApprove, parseProjectCheck, parseVenice, stepsTo, valueColumn, visible, windowOf,
+  parseAutoApprove, parseProjectCheck, parseVenice, readSetting, saveError, saveSetting, settingsFolder, stepsTo, valueColumn, visible, windowOf,
 } from "./config-state.mjs"
+import { contextSummary } from "./context-state.mjs"
 import { lookFor, looks, mascotChoices, shortPath } from "./look-state.mjs"
 
 type Row = {
@@ -38,27 +37,11 @@ const nextFrameMs = 60
 // The launcher names the helpers that can be asked on this computer.
 const helpersReady = Boolean(process.env.GREEN_CODE_HELPERS?.trim())
 
-const settingsFolder = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "green-code")
-
 function createSetting(name: string, parse: (text: string) => string) {
-  const file = join(settingsFolder, name)
-  const read = () => {
-    try {
-      return parse(readFileSync(file, "utf8"))
-    } catch {
-      return parse("")
-    }
-  }
+  const read = () => parse(readSetting(name))
   const [value, setValue] = createSignal(read())
   const refresh = () => setValue(read())
-  // In one step, like the launcher does it: a start at the same moment never reads half a file.
-  const save = (next: string) => {
-    mkdirSync(settingsFolder, { recursive: true, mode: 0o700 })
-    chmodSync(settingsFolder, 0o700)
-    const draft = `${file}.${process.pid}`
-    writeFileSync(draft, `${next}\n`, { mode: 0o600, flag: "wx" })
-    renameSync(draft, file)
-  }
+  const save = (next: string) => saveSetting(name, next)
   return { value, refresh, save }
 }
 
@@ -351,7 +334,7 @@ function createRows(api: TuiPluginApi, state: State, prompt: () => Prompt | unde
       try {
         choice.save(value)
       } catch {
-        state.tell("This could not be saved. The settings folder cannot be written to.")
+        state.tell(saveError)
       }
       choice.refresh()
     },
@@ -440,6 +423,7 @@ function createRows(api: TuiPluginApi, state: State, prompt: () => Prompt | unde
       setting("List the models of Venice AI", state.venice),
       picker("Model", prompt()?.name ?? "none", "model.list"),
       ...effort(),
+      picker("Context window", contextSummary(), "green-code.context"),
       picker("Terminal look", lookFor(theme)?.title ?? "custom", "green-code.look"),
       saved("Mascot style", "green_code_character", mascotChoices, "Theme default"),
       saved("Brain art", "green_code_brain", { Blocks: "blocks", ASCII: "ascii", Off: "off" }, "Blocks"),

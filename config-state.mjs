@@ -1,4 +1,7 @@
 // The /config menu's rules, kept apart from the drawing so they can be tested without a terminal.
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
+import { join } from "node:path"
 
 const referenceColumn = 48
 const pointerCells = 4
@@ -42,6 +45,34 @@ export function nextValue(row) {
   return values[(values.indexOf(row?.value) + 1) % values.length]
 }
 
+export const settingsFolder = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "green-code")
+export const saveError = "This could not be saved. The settings folder cannot be written to."
+
+export function readSetting(name) {
+  try {
+    return readFileSync(join(settingsFolder, name), "utf8")
+  } catch {
+    return ""
+  }
+}
+
+// Replace in one step so a start at the same moment never reads half a file.
+// A null choice restores the default by removing the setting.
+export function saveSetting(name, next) {
+  const file = join(settingsFolder, name)
+  if (next === null) return rmSync(file, { force: true })
+  mkdirSync(settingsFolder, { recursive: true, mode: 0o700 })
+  chmodSync(settingsFolder, 0o700)
+  const draft = `${file}.${process.pid}`
+  writeFileSync(draft, `${next}\n`, { mode: 0o600, flag: "wx" })
+  try {
+    renameSync(draft, file)
+  } catch (error) {
+    rmSync(draft, { force: true })
+    throw error
+  }
+}
+
 // Like the launcher, read the first line and drop spaces and tabs at its ends.
 function firstLine(text) {
   if (typeof text !== "string") return ""
@@ -52,9 +83,7 @@ export function parseAutoApprove(text) {
   return firstLine(text) === "off" ? "off" : "on"
 }
 
-export function parseProjectCheck(text) {
-  return firstLine(text) === "on" ? "on" : "off"
-}
+export const parseProjectCheck = parseAutoApprove
 
 // Like the launcher reads its file "venice": the models of Venice AI are listed only for the word on.
 export function parseVenice(text) {

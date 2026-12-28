@@ -76,6 +76,8 @@ It runs with `--auto` here too: the model edits files and runs commands on your 
 | `green-code` | The launcher. Signs in and out, picks the right config files and starts the program. |
 | `project-check.py` | `green-code check`. Checks a change against the project. Needs Python 3 and uses only its standard library. |
 | `check-rule.md` | What the model is told when the project-check setting is on. |
+| `green-context.tsx` | Opens the `/context` list from the prompt or `/config`. |
+| `context-state.mjs` | Lists the windows for the default model and saves the window and project check choices. |
 | `opencode.json` | The Ollama provider and the list of models, for the machine that runs Ollama. When you are signed in, the launcher writes another one to `~/.config/green-code` from the server's list of models. |
 | `server-url` | The address `green-code login` uses when none is given. `https://not-set.invalid` means not set. |
 | `tui.json` | The `phosphor` theme and the list of screen plugins. |
@@ -140,7 +142,7 @@ green-code run "fix the test"    send one prompt, no full screen app
 green-code check "fix the test"  check the change against the project
 green-code models                any other command goes straight to the engine underneath
 green-code import                bring in your Claude Code skills, commands and MCP servers
-green-code settings              show the settings: auto-approve, project-check and venice
+green-code settings              show auto-approve, project-check, context and venice
 green-code help                  list the commands
 ```
 
@@ -163,7 +165,25 @@ It checks each quote against the files and prints up to three lines with reasons
 
 `--estimate` gives the part count and rough time without contacting the model. A check asks the model once for every part, one after another, and the model answers one request at a time, so a large project keeps it busy for everybody: a program should run `--estimate` first. Use `--max-seconds N` to stop starting new parts after N seconds. An answer that is still missing half as long again later, 30 seconds later at most, is given up on, and the parts left are reported as not read with the reason `time limit`. Use `--model NAME` to choose a model and `--part-tokens N` to change the part size (2,000 to 60,000). Exit codes are 0 for complete, 3 for incomplete, 2 for wrong usage and 1 if the check could not run.
 
-The project check is off unless you turn it on. Use `green-code settings project-check on` or `green-code settings project-check off`, or change "Check changes against the whole project" in `/config`. The choice is kept in `~/.config/green-code/project-check` and takes effect the next time green-code starts. With it on, the model runs the check after its edits, fixes what is real and lists the result under Verified in the hand-off note. That costs one check per task that changed files in a git project, plus one more if the model fixes something. Each check takes from 20 seconds to a few minutes and keeps the model busy for everybody. The setting applies to every way of starting green-code, so a `green-code run` started by another agent takes that much longer after its last edit: a caller with its own time limit should allow for it. This depends on the model following one instruction. Look for the `PROJECT CHECK` line in the note and run the check yourself if it is missing.
+The project check is on unless you turn it off. Use `green-code settings project-check off` or `green-code settings project-check on`, or change "Check changes against the whole project" in `/config`. The choice is kept in `~/.config/green-code/project-check` and takes effect the next time green-code starts. With it on, the model runs the check after its edits, fixes what is real and lists the result under Verified in the hand-off note. That costs one check per task that changed files in a git project, plus one more if the model fixes something. Each check takes from 20 seconds to a few minutes and keeps the model busy for everybody. This depends on the model following one instruction. Look for the `PROJECT CHECK` line in the note and run the check yourself if it is missing.
+
+The setting applies to every way of starting green-code. A program that starts `green-code run` should allow time for the check after the last edit. A settings folder with no project-check file means on. A run that must not have the check needs the file with the word off in it.
+
+## Pick the context window
+
+The context window is how much chat and file text the model can hold at once. Type `/context` or open **Context window** in `/config` to see the choices for the default model. The last row, **Project check (friendlyfire)**, turns the same project check on or off.
+
+| Window | What changes |
+|---|---|
+| Default | The window the server gives this model. Nothing reloads. |
+| A limit inside green-code | Same model, same server. green-code tidies the chat up earlier, so turns stay short and quick. Nothing reloads. |
+| Another copy on the server | More room, slower answers. Switching reloads the model, about half a minute, and again when you switch back. Two people on different windows both wait on every turn. |
+
+Measured on one 16 GB card with a 35B model at 2 bits, single runs: a short chat is written at about 124 tokens a second in a 65,536 window and at about 126 in a 131,072 window, so the larger window costs nothing until it fills. With 112,000 tokens loaded it writes about 109 a second. A 262,144 window writes about 86 a second, 75 when full.
+
+From the terminal, use `green-code settings context 64k` for 65,536 tokens, `green-code settings context 256k` for 262,144, or `green-code settings context default` to clear the choice. The choice takes effect the next time green-code starts. A chat that is already open keeps its window.
+
+If the server does not offer that window for the model, green-code ignores the choice and keeps the default. The launcher refreshes its saved list of models at most once a day. Run `green-code models` to refresh it at once.
 
 ## Rules the model follows
 

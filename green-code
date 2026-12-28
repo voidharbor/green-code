@@ -56,8 +56,12 @@ green-code: a coding helper that runs in your terminal.
   green-code settings project-check on|off
                                   on: after its edits the model runs
                                   green-code check on its own change.
-                                  off: it does not. That is what you get
-                                  when nothing is set
+                                  That is what you get when nothing is
+                                  set. off: it does not
+  green-code settings context default|64k|256k
+                                  the window new chats use, if the server
+                                  offers it. default is what you get when
+                                  nothing is set
   green-code settings venice on|off
                                   on: the models of your Venice AI account
                                   are listed with the others when you start
@@ -85,8 +89,8 @@ program that names one ends with status 1 and says so.
 
 The model follows rules.md in the green-code folder. After a task that changed
 files, its last message ends with a note that starts with the line HAND-OFF and
-lists Changed, Verified, Not done and Next. With project-check on, it runs
-green-code check on its change first and lists the result under Verified.
+lists Changed, Verified, Not done and Next. Unless project-check is off, it
+runs green-code check on its change first and lists the result under Verified.
 
 Inside green-code, /chrome turns the browser tools on and off, and /mcps does
 the same for every other MCP server. /effort or Ctrl+T switches the effort: fast
@@ -265,7 +269,7 @@ refresh_config() {
 copy_look_files() {
     local name
     for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs chrome-toggle.mjs green-look.tsx look-state.mjs buddy.json phosphor.json \
-        green-attached.tsx attached-state.mjs agents.json green-config.tsx config-state.mjs \
+        green-attached.tsx attached-state.mjs agents.json green-config.tsx config-state.mjs green-context.tsx context-state.mjs \
         green-helper.mjs helper-state.mjs helper-watch; do
         # An update caught half way must not stop a start. The screen copes without a look file.
         [[ -r $app_dir/$name ]] || continue
@@ -475,28 +479,49 @@ find_agent() {
 }
 
 settings_command() {
-    local choice= check= venice=
+    local choice= check= context= venice= context_form='^[0-9]{1,4}k$'
     if [[ $# -eq 0 ]]; then
         [[ ! -r $settings/auto-approve ]] || read -r choice < "$settings/auto-approve" || true
         [[ $choice == off ]] || choice=on
         [[ ! -f $settings/project-check ]] || read -r check 2> /dev/null < "$settings/project-check" || true
-        [[ $check == on ]] || check=off
+        [[ $check == off ]] || check=on
+        [[ ! -f $settings/context ]] || IFS= read -r context 2> /dev/null < "$settings/context" || true
+        [[ $context =~ $context_form ]] || context=default
         [[ ! -f $settings/venice ]] || read -r venice 2> /dev/null < "$settings/venice" || true
         [[ $venice == on ]] || venice=off
         printf 'auto-approve  %s\n' "$choice"
         printf 'project-check  %s\n' "$check"
+        printf 'context  %s\n' "$context"
         printf 'venice  %s\n' "$venice"
         return 0
     fi
-    [[ $1 == auto-approve || $1 == project-check || $1 == venice ]] ||
-        die 'There is no such setting. The settings are auto-approve, project-check and venice.'
-    if [[ $# -ne 2 ]] || [[ $2 != on && $2 != off ]]; then
-        die "Use it like this: green-code settings $1 on" 'It can be on or off.'
-    fi
+    case $1 in
+        context)
+            if [[ $# -ne 2 ]] || [[ $2 != default && ! $2 =~ $context_form ]]; then
+                die 'Use it like this: green-code settings context 64k' \
+                    'It can be default, or a window such as 64k or 256k.'
+            fi
+            if [[ $2 == default ]]; then
+                rm -f -- "$settings/context"
+                printf '%s\n' 'context is the default. New chats use the window the server gives the model.' \
+                    'It takes effect the next time green-code starts.'
+                return 0
+            fi
+            ;;
+        auto-approve | project-check | venice)
+            if [[ $# -ne 2 ]] || [[ $2 != on && $2 != off ]]; then
+                die "Use it like this: green-code settings $1 on" 'It can be on or off.'
+            fi
+            ;;
+        *) die 'There is no such setting. The settings are auto-approve, project-check, context and venice.' ;;
+    esac
     mkdir -p -- "$settings"
     chmod 700 "$settings"
     printf '%s\n' "$2" | save "$1"
-    if [[ $1 == venice ]]; then
+    if [[ $1 == context ]]; then
+        printf '%s\n' "context is $2. If this server and model offer that window, new chats use it." \
+            'It takes effect the next time green-code starts.'
+    elif [[ $1 == venice ]]; then
         if [[ $2 == on ]]; then
             printf '%s\n' 'venice is on. The models of your Venice AI account are listed with the others.' \
                 'A chat with one of them is sent to Venice AI and is paid for there.' \
@@ -704,10 +729,10 @@ launch() {
     # green-code is written for one version of the engine. Left alone, the full screen
     # view replaces the engine with a newer one, for every program on the computer.
     export OPENCODE_DISABLE_AUTOUPDATE=1
-    # The engine reads this file as instructions. Never let the caller name it.
+    # The engine reads this rule unless project-check is off. Never let the caller name it.
     unset GREEN_CODE_CHECK_RULE
     [[ ! -f $settings/project-check ]] || read -r check 2> /dev/null < "$settings/project-check" || true
-    if [[ $check == on ]]; then
+    if [[ $check != off ]]; then
         export GREEN_CODE_CHECK_RULE="$app_dir/check-rule.md"
     fi
     # The configs list this name as one more provider whose models may be shown. A name

@@ -204,11 +204,19 @@ green-code run --help' "$out"
     has "$word: hand-off note" 'starts with the line HAND-OFF' "$out"
     has "$word: standard input" 'some-command | green-code run --stdin "explain this"' "$out"
     has "$word: settings" 'green-code settings auto-approve on|off' "$out"
-    has "$word: project-check setting" 'green-code settings project-check on|off' "$out"
+    has "$word: project-check and context settings" '  green-code settings project-check on|off
+                                  on: after its edits the model runs
+                                  green-code check on its own change.
+                                  That is what you get when nothing is
+                                  set. off: it does not
+  green-code settings context default|64k|256k
+                                  the window new chats use, if the server
+                                  offers it. default is what you get when
+                                  nothing is set' "$out"
     has "$word: venice setting" 'green-code settings venice on|off' "$out"
     has "$word: how to add the Venice key" 'green-code auth login --provider venice' "$out"
     has "$word: Venice is for a person" 'A start by a program that names one ends with status 1 and says so.' "${out//$'\n'/ }"
-    has "$word: project-check result" 'With project-check on, it runs green-code check on its change first and lists the result under Verified.' "${out//$'\n'/ }"
+    has "$word: project-check result" 'Unless project-check is off, it runs green-code check on its change first and lists the result under Verified.' "${out//$'\n'/ }"
     not_started "$word: opencode stays closed"
 done
 : > "$control/requests"
@@ -356,7 +364,8 @@ rm -f "$record-input" "$box/task.txt" "$box/idle"
 echo 'The settings'
 launch '' settings
 same 'settings: when nothing is set' '0 auto-approve  on
-project-check  off
+project-check  on
+context  default
 venice  off' "$rc $out"
 not_started 'settings: opencode stays closed'
 launch '' settings auto-approve off
@@ -369,7 +378,8 @@ same 'off: file mode' '-rw-------' "$(mode "$settings/auto-approve")"
 same 'off: folder mode' 'drwx------' "$(mode "$settings")"
 launch '' settings
 same 'settings: shows off' 'auto-approve  off
-project-check  off
+project-check  on
+context  default
 venice  off' "$out"
 not_started 'settings after auto-approve off: opencode stays closed'
 launch '' run 'fix the test'
@@ -393,9 +403,56 @@ same 'no value: status' 1 "$rc"
 not_started 'no value: opencode stays closed'
 launch '' settings colour blue
 same 'an unknown setting: status' 1 "$rc"
-same 'an unknown setting: says which there are' 'There is no such setting. The settings are auto-approve, project-check and venice.' "$out"
+same 'an unknown setting: message' 'There is no such setting. The settings are auto-approve, project-check, context and venice.' "$out"
 not_started 'an unknown setting: opencode stays closed'
 if [[ -e $settings/colour ]]; then fail 'an unknown setting was saved'; else pass; fi
+rm -rf "$settings"
+
+echo 'The context setting'
+context_shown() {
+    launch '' settings
+    same "settings: shows context $1" "0 auto-approve  on
+project-check  on
+context  $1
+venice  off" "$rc $out"
+    not_started 'showing context: opencode stays closed'
+}
+for label in 1k 0001k 9999k 256k 64k; do
+    launch '' settings context "$label"
+    same "context $label" "0 context is $label. If this server and model offer that window, new chats use it.
+It takes effect the next time green-code starts." "$rc $out"
+    not_started "context $label: opencode stays closed"
+    same "context $label: saved" "$label" "$(cat "$settings/context")"
+    context_shown "$label"
+done
+same 'context: file mode' '-rw-------' "$(mode "$settings/context")"
+same 'context: folder mode' 'drwx------' "$(mode "$settings")"
+wrong_context() {
+    launch '' settings context "$@"
+    same "context $*: wrong usage" '1 Use it like this: green-code settings context 64k
+It can be default, or a window such as 64k or 256k.' "$rc $out"
+    not_started "context $*: opencode stays closed"
+    same "context $*: the setting stays" 64k "$(cat "$settings/context")"
+}
+wrong_context
+wrong_context default extra
+for value in '' k 64 64K 64kb -1k 12345k ' 64k' '64k ' $'64k\n256k' on off; do
+    wrong_context "$value"
+done
+launch '' settings context default
+same 'context default' '0 context is the default. New chats use the window the server gives the model.
+It takes effect the next time green-code starts.' "$rc $out"
+not_started 'context default: opencode stays closed'
+if [[ -e $settings/context ]]; then fail 'context default left a file'; else pass; fi
+context_shown default
+for value in '' wrong 64K 12345k '64k ' $'wrong\n64k'; do
+    printf '%s' "$value" > "$settings/context"
+    context_shown default
+done
+printf '256k\n64k\n' > "$settings/context"
+context_shown 256k
+printf '64k' > "$settings/context"
+context_shown 64k
 rm -rf "$settings"
 
 echo 'The project-check setting'
@@ -410,7 +467,8 @@ check_rule() {
         same "$label: green-code $words" "$expected" "$(cat "$record-check" 2>/dev/null || echo 'opencode was not started')"
     done
 }
-check_rule 'nothing set' unset
+check_rule 'nothing set' "$repo/check-rule.md"
+check_rule 'nothing set, caller names a file' "$repo/check-rule.md" GREEN_CODE_CHECK_RULE=/etc/hostname
 launch '' settings project-check on
 same 'project-check on: status' 0 "$rc"
 same 'project-check on: message' 'project-check is on. After its edits the model runs green-code check on its own change,
@@ -422,6 +480,7 @@ same 'project-check on: folder mode' 'drwx------' "$(mode "$settings")"
 launch '' settings
 same 'settings: shows project-check on' '0 auto-approve  on
 project-check  on
+context  default
 venice  off' "$rc $out"
 not_started 'settings after project-check on: opencode stays closed'
 check_rule 'project-check on' "$repo/check-rule.md"
@@ -447,18 +506,22 @@ same 'project-check off: saved' off "$(cat "$settings/project-check")"
 launch '' settings
 same 'settings: shows project-check off' '0 auto-approve  on
 project-check  off
+context  default
 venice  off' "$rc $out"
 not_started 'settings after project-check off: opencode stays closed'
 check_rule 'project-check off' unset
 check_rule 'project-check off, caller names a file' unset GREEN_CODE_CHECK_RULE=/etc/hostname
-for value in ON yes ''; do
+for value in ON yes '' OFF $'off\r' 'on ' $'on\noff\n' 'off ' $'off\non\n'; do
     printf '%s' "$value" > "$settings/project-check"
-    check_rule "project-check file holds '$value'" unset
+    case $value in
+        'off ' | $'off\non\n') expected=off rule=unset ;;
+        *) expected=on rule=$repo/check-rule.md ;;
+    esac
+    check_rule "project-check file holds '$value'" "$rule"
+    launch '' settings
+    has "settings with '$value'" "project-check  $expected" "$out"
+    not_started 'showing project-check: opencode stays closed'
 done
-printf 'on \n' > "$settings/project-check"
-check_rule 'project-check with a space at the end' "$repo/check-rule.md"
-printf 'on\noff\n' > "$settings/project-check"
-check_rule 'project-check reads only the first line' "$repo/check-rule.md"
 rm -f "$record-check"
 rm -rf "$settings"
 
@@ -489,7 +552,8 @@ same 'venice on: file mode' '-rw-------' "$(mode "$settings/venice")"
 same 'venice on: folder mode' 'drwx------' "$(mode "$settings")"
 launch '' settings
 same 'settings: shows venice on' '0 auto-approve  on
-project-check  off
+project-check  on
+context  default
 venice  on' "$rc $out"
 not_started 'settings after venice on: opencode stays closed'
 # These starts come from a program, so none of them gets it. What a person at a terminal
@@ -520,8 +584,10 @@ not_started 'venice off: opencode stays closed'
 same 'venice off: saved' off "$(cat "$settings/venice")"
 launch '' settings
 same 'settings: shows venice off' '0 auto-approve  on
-project-check  off
+project-check  on
+context  default
 venice  off' "$rc $out"
+not_started 'settings after venice off: opencode stays closed'
 provider 'venice off' unset
 provider 'venice off, caller names a provider' unset GREEN_CODE_VENICE=venice
 for value in ON yes venice opencode ''; do
@@ -690,12 +756,18 @@ same 'folder mode' 'drwx------' "$(mode "$settings")"
 same 'config' "$(config small small 65536 Big_1.5:q3-x 32768)" "$(saved_config)"
 same 'config file mode' '-rw-------' "$(mode "$settings/opencode.json")"
 for name in local-sampling.mjs tui.json follow-edits.tsx latest-edit.mjs chrome-toggle.mjs green-look.tsx look-state.mjs buddy.json phosphor.json \
-    green-attached.tsx attached-state.mjs agents.json green-config.tsx config-state.mjs \
+    green-attached.tsx attached-state.mjs agents.json green-config.tsx config-state.mjs green-context.tsx context-state.mjs \
     green-helper.mjs helper-state.mjs helper-watch; do
     if cmp -s "$repo/$name" "$settings/$name"; then pass; else fail "$name is copied"; fi
 done
-same 'nothing else in the folder' 'agents.json attached attached-state.mjs buddy.json chrome-toggle.mjs config-state.mjs follow-edits.tsx green-attached.tsx green-config.tsx green-helper.mjs green-look.tsx helper-state.mjs helper-watch latest-edit.mjs local-sampling.mjs look-state.mjs opencode.json phosphor.json server token tui.json user ' \
+same 'nothing else in the folder' 'agents.json attached attached-state.mjs buddy.json chrome-toggle.mjs config-state.mjs context-state.mjs follow-edits.tsx green-attached.tsx green-config.tsx green-context.tsx green-helper.mjs green-look.tsx helper-state.mjs helper-watch latest-edit.mjs local-sampling.mjs look-state.mjs opencode.json phosphor.json server token tui.json user ' \
     "$(cd "$settings" && printf '%s ' *)"
+python3 - "$settings/tui.json" <<'PYTHON'
+import json, sys
+plugins = json.load(open(sys.argv[1]))["plugin"]
+assert plugins[plugins.index("./green-config.tsx") + 1] == "./green-context.tsx", plugins
+PYTHON
+same 'the context picker follows the settings plugin' 0 "$?"
 launch '' whoami
 same 'whoami' "0 anna on $server" "$rc $out"
 
@@ -715,6 +787,7 @@ same 'start prints nothing' '' "$out"
 launch '' run 'fix the test'
 same 'run' "args: [run] [--auto] [fix the test]
 $signed_in_env" "$(recorded)"
+same 'signed in: a run gets the project check by default' "$repo/check-rule.md" "$(cat "$record-check")"
 launch '' "$box/project"
 same 'folder' "args: [--auto] [$box/project]
 $signed_in_env" "$(recorded)"
@@ -1235,6 +1308,7 @@ if command -v node > /dev/null 2>&1; then
     if out=$(node --test "$repo/tests/look-state.test.mjs" 2>&1); then pass; else fail 'tests/look-state.test.mjs' "$out"; fi
     if out=$(node --test "$repo/tests/attached-state.test.mjs" 2>&1); then pass; else fail 'tests/attached-state.test.mjs' "$out"; fi
     if out=$(node --test "$repo/tests/config-state.test.mjs" 2>&1); then pass; else fail 'tests/config-state.test.mjs' "$out"; fi
+    if out=$(node --test "$repo/tests/context-state.test.mjs" 2>&1); then pass; else fail 'tests/context-state.test.mjs' "$out"; fi
     if out=$(node --test "$repo/tests/helper-state.test.mjs" 2>&1); then pass; else fail 'tests/helper-state.test.mjs' "$out"; fi
     if out=$(node --test "$repo/tests/local-sampling.test.mjs" 2>&1); then pass; else fail 'tests/local-sampling.test.mjs' "$out"; fi
 else
