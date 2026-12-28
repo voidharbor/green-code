@@ -6,7 +6,7 @@ import type { TuiPluginApi, TuiPluginModule } from "@opencode-ai/plugin/tui"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createEffect, createMemo, createRoot, createSignal, For, Index, onCleanup, Show, untrack } from "solid-js"
 import {
-  clean, createEffortWatch, effortChoices, fit, helperEffort, hintRow, lastUsage, move, nameRoom, nextValue, onMessageMs,
+  clean, createEffortWatch, createHostedWatch, effortChoices, fit, helperEffort, hintRow, lastUsage, move, nameRoom, nextValue, onMessageMs,
   parseAutoApprove, parseProjectCheck, parseVenice, stepsTo, valueColumn, visible, windowOf,
 } from "./config-state.mjs"
 import { lookFor, looks, mascotChoices, shortPath } from "./look-state.mjs"
@@ -138,6 +138,7 @@ function createState(api: TuiPluginApi) {
     tab, setTab, focus, setFocus, query, setQuery, index, setIndex, autoApprove, projectCheck, venice,
     servers, refreshServers, starting, setStarting, looks, lookAgain, problem, setProblem, tell, reset,
     effortWatch: createEffortWatch(helpersReady),
+    hostedWatch: createHostedWatch(local),
   }
 }
 
@@ -185,6 +186,14 @@ function guardEffort(api: TuiPluginApi, state: State) {
     const prompt = (row && !row.isDestroyed && readPrompt(api, row)) || readPrompt(api)
     row = prompt?.row
     if (!prompt) return
+    // Before anything is typed: a chat with such a model leaves the computer and costs money.
+    if (state.hostedWatch.look({ providerID: prompt.providerID, list: api.ui.dialog.open }) === "tell") {
+      api.ui.toast({
+        variant: "warning",
+        message: `This model runs at ${prompt.provider}. The chat and the files it reads are sent there, and you pay for them there.`,
+        duration: onMessageMs,
+      })
+    }
     const answer = watch.look({
       chat,
       model: `${prompt.providerID}/${prompt.modelID}`,

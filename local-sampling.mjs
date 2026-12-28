@@ -1,13 +1,54 @@
+import { join, resolve } from "node:path"
+
+// green-code's own models: Ollama on this computer, or the model server the person is signed in to.
+const ours = ["ollama", "deepthought"]
+
+// The engine puts every instruction file into the system text as this line with the file's path,
+// and the file's text after it.
+const header = "Instructions from: "
+// How the text begins that "green-code import" writes about the person's Claude memory notes.
+const notesTitle = "# Notes from Claude Code"
+
+// The files that tell the model about those notes: the one the imported kit loads, and the index
+// when green-code names one.
+function memoryFiles(env) {
+  return [env.OPENCODE_CONFIG_DIR && join(env.OPENCODE_CONFIG_DIR, "memory.md"), env.GREEN_CODE_MEMORY]
+    .filter(Boolean)
+    .map((file) => resolve(file))
+}
+
+function withoutMemory(text, files) {
+  const blocks = text.split(/^(?=Instructions from: )/m)
+  const kept = blocks.filter((block) => {
+    if (!block.startsWith(header)) return true
+    const end = block.indexOf("\n")
+    const path = block.slice(header.length, end < 0 ? undefined : end)
+    const body = end < 0 ? "" : block.slice(end + 1)
+    return !files.includes(resolve(path)) && !body.startsWith(notesTitle)
+  })
+  return kept.join("")
+}
+
 export default {
   id: "green-code-local-sampling",
   async server() {
     return {
       "chat.params": async ({ model }, params) => {
-        if (model.providerID === "ollama" || model.providerID === "deepthought") {
+        if (ours.includes(model.providerID)) {
           // Ollama's compatible endpoint needs these model settings on each request.
           params.temperature = 0.7
           params.topP = 0.8
         }
+      },
+      // A model that is not ours runs at a hosted service. The notes hold private things about the
+      // person, so such a model is not told that they exist or where they are.
+      "experimental.chat.system.transform": async ({ model }, output) => {
+        if (!model || ours.includes(model.providerID) || !Array.isArray(output.system)) return
+        const files = memoryFiles(process.env)
+        // In place: the engine goes on with the list it handed over.
+        output.system.forEach((text, place) => {
+          if (typeof text === "string") output.system[place] = withoutMemory(text, files)
+        })
       },
     }
   },

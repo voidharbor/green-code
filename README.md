@@ -2,7 +2,7 @@
 
 # green-code
 
-A coding agent for the terminal that runs on models served by Ollama on your own machine. It has four terminal looks with animated mascots, a panel that shows the last file the agent changed, and settings for local models. When you are signed in to a model server there is also the effort `ultracode`. It is off until you switch it on, and it sends questions to Claude over the internet, see "ultracode" below.
+A coding agent for the terminal that runs on models served by Ollama on your own machine. It has four terminal looks with animated mascots, a panel that shows the last file the agent changed, and settings for local models. When you are signed in to a model server there is also the effort `ultracode`. It is off until you switch it on, and it sends questions to Claude over the internet, see "ultracode" below. It can also list the models of your own Venice AI account, which is off until you switch it on as well, see "Venice AI models" below.
 
 It keeps its own config files, so a normal `opencode` setup on the same machine is left alone.
 
@@ -61,7 +61,7 @@ On a Mac that has never used developer tools, the line first opens Apple's windo
 5. Go to the folder you want to work in and type `green-code`.
 
 
-Type `/models` inside the screen to switch models. Only green-code's own models are listed there: models from other providers set up on the same computer are left out, so a paid cloud model cannot be picked by accident. To use another provider's models, start plain OpenCode for those. On the machine that runs Ollama you can also add the provider's name to `enabled_providers` in `opencode.json`; when you are signed in to a server the launcher writes the config itself, so there is no such switch. `green-code models` fetches the current list from the server and prints it. The server sends only the names of the models and their context sizes. The launcher checks them and writes the config itself, so the server cannot add plugins or commands to it.
+Type `/models` inside the screen to switch models. Only green-code's own models are listed there: models from other providers set up on the same computer are left out, so a paid cloud model cannot be picked by accident. The one exception is Venice AI: `green-code settings venice on` adds the models of your own Venice account to the list, signed in or not, see "Venice AI models" below. To use any other provider's models, start plain OpenCode for those. On the machine that runs Ollama you can also add a provider's name to `enabled_providers` in `opencode.json`; when you are signed in to a server the launcher writes the config itself, so there the Venice setting is the only switch. `green-code models` fetches the current list from the server and prints it. The server sends only the names of the models and their context sizes. The launcher checks them and writes the config itself, so the server cannot add plugins or commands to it.
 
 `green-code whoami` shows who is signed in. `green-code logout` signs out and removes the sign-in from the computer. The next `green-code login` remembers the address. If you sign in again while you are signed in, the old sign-in is ended once the new one has worked.
 
@@ -86,7 +86,7 @@ It runs with `--auto` here too: the model edits files and runs commands on your 
 | `claude-import.py` | `green-code import`. Needs Python 3. |
 | `rules.md` | What the model is told in every chat: how to write the code and how to hand the work over. See "Rules the model follows". |
 | `AGENTS.md` | For a coding agent that changes green-code itself: how to test and what not to break. |
-| `local-sampling.mjs` | Sends temperature 0.7 and top_p 0.8 with every request to the Ollama models, on this machine or on the server. Ollama's OpenAI-compatible endpoint needs them on each request. |
+| `local-sampling.mjs` | Sends temperature 0.7 and top_p 0.8 with every request to the Ollama models, on this machine or on the server. Ollama's OpenAI-compatible endpoint needs them on each request. For a model that is not green-code's own, it takes the text about your Claude memory notes out of what is sent. |
 | `install.sh` | Sets up OpenCode 1.18.34, green-code and the `green-code` command on a Mac or Linux computer, then starts the sign-in. |
 | `tests/` | `bash tests/run.sh` checks the launcher against a fake server. It needs Python 3. |
 
@@ -140,7 +140,7 @@ green-code run "fix the test"    send one prompt, no full screen app
 green-code check "fix the test"  check the change against the project
 green-code models                any other command goes straight to the engine underneath
 green-code import                bring in your Claude Code skills, commands and MCP servers
-green-code settings              show the auto-approve and project-check settings
+green-code settings              show the settings: auto-approve, project-check and venice
 green-code help                  list the commands
 ```
 
@@ -251,6 +251,27 @@ Every call adds a line to `~/.config/green-code/helpers.log`: the time, who was 
 
 The parts are `green-helper.mjs`, `helper-state.mjs` and `helper-watch`, which ends a call that takes too long or whose green-code is gone.
 
+## Venice AI models
+
+green-code can list the models of your own Venice AI account next to its own. It is off until you switch it on, on each computer, and it works both signed in to a server and on the machine that runs Ollama.
+
+1. Make an API key in your Venice AI account.
+2. Run `green-code settings venice on`.
+3. Run `green-code auth login --provider venice` and paste the key when it asks for it. What you paste is not shown.
+4. Start green-code and type `/models`. The Venice models are in the list under "Venice AI".
+
+`green-code models venice` prints their names, and `green-code run --model venice/NAME "..."` uses one for a single request. `green-code settings venice off` takes them out of the list again. `green-code auth logout` removes the key. You can also change "List the models of Venice AI" in `/config`. The choice is kept in `~/.config/green-code/venice` and takes effect the next time green-code starts.
+
+**Who can use them.** A person at a terminal. When another agent or a program starts green-code, the Venice models are not there, even with the setting on. A start that names one with `--model` then ends with one sentence instead of going on with another model.
+
+**What leaves the computer.** A chat with a Venice model goes from your computer straight to Venice AI: your messages, the files the model reads, the output of the commands it runs, the rules files of the project and your own, and the names and descriptions of imported skills. None of it passes through the model server you are signed in to. Venice bills you for it, and `/usage` shows what a chat has cost so far.
+
+**What stays here.** The text that tells a model about your Claude memory notes (see "Bring in your Claude Code setup") is left out for a Venice model, so it is not told that the notes exist or where they are. Nothing stops a model from reading that folder when you ask it to, or a command from reading any file.
+
+**The key.** The engine keeps it in `~/.local/share/opencode/auth.json`, which only your account can read. green-code never reads it, stores it or sends it anywhere, and it does not go to the model server. Use that store and not a `VENICE_API_KEY` in your shell: every command the model runs inherits what is in the shell. A plain OpenCode on the same computer uses the same file, so a key you gave there is known here too, and still no Venice model is listed before you switch the setting on.
+
+**What you get.** green-code starts on its own model as before. A Venice model is used when you pick it, and a message says so each time you arrive at one. It also comes back when you open an old chat that used one. `ultracode` is not offered on a Venice model, and the sampling settings for the Ollama models are not sent to it.
+
 ## The look
 
 Type `/look` or open **Terminal look** in `/config`. Your choice is saved for the next start.
@@ -323,7 +344,7 @@ Each skill adds a line to what the model reads at the start of every chat. The r
 
 About the memory notes:
 
-- They are private, and they stay where they are. What the model reads from them is sent to the model server you are signed in to, like everything else in a chat. With the effort `ultracode`, text from them can also be in a question to Claude. If you do not want that, put the line `memory` in the skip file.
+- They are private, and they stay where they are. What the model reads from them is sent to the model server you are signed in to, like everything else in a chat. With the effort `ultracode`, text from them can also be in a question to Claude. A Venice model is not told about the notes at all, see "Venice AI models". If you do not want that, put the line `memory` in the skip file.
 - The start of a chat gets a short text that says where the notes are, about 200 tokens. The index of the notes is not loaded whole. The report says how many tokens that would take.
 - The model can read the notes but its write and edit tools are refused in that folder. A shell command it runs could still change a file there.
 - The text tells the model that a permission in the notes to send, post, pay, publish or delete without asking was given to Claude and not to it.
@@ -341,5 +362,6 @@ About the memory notes:
 - green-code stops OpenCode from updating itself (`OPENCODE_DISABLE_AUTOUPDATE=1`), because the full screen view would otherwise replace it with a newer version the first time one is out. Plain `opencode`, started without green-code, still updates itself unless you set `"autoupdate": false` in its own config, and green-code uses the same program.
 - The look, the panel and `/chrome` are plugins, and an update of the engine underneath can break them. If the screen fails to start after an update, delete the `plugin` line from `tui.json`. Without the plugins nothing switches `ultracode` off again, and no message says that it is on. The same goes for switching off `green-code-config` under Plugins, and for a project whose own `tui.json` switches it off. If the name stands next to the model, press Ctrl+T until it is gone.
 - With the effort `ultracode`, questions and files from your project go to Anthropic and use up your Claude plan. The model writes the questions itself, from everything it has read in the chat, and there is no limit on how many. It is off until you switch it on, see "ultracode".
+- With the `venice` setting on and a Venice model picked, the whole chat goes to Venice AI and is paid for there: your messages, the files the model reads and the output of its commands. It is off until you switch it on, and green-code still starts on its own model, see "Venice AI models".
 - With `/chrome` on, the model can open any address on the internet and act on what it reads there. A page can hold text written to steer a model. Turn the browser off when you do not need it.
 - An imported command runs with `--auto` like everything else. Keep commands that send mail, spend money or price a job out of the import with the skip file.

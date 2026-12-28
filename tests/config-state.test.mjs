@@ -3,6 +3,7 @@ import { test } from "node:test"
 import {
   clean,
   createEffortWatch,
+  createHostedWatch,
   effortChoices,
   fit,
   hintRow,
@@ -477,4 +478,24 @@ test("lastUsage reads the newest answer that has a size", () => {
   assert.equal(lastUsage([]), undefined)
   assert.equal(lastUsage([{ role: "assistant" }, { role: "user" }]), undefined)
   assert.equal(lastUsage(undefined), undefined)
+})
+
+test("a model that is not ours is told once, each time the person arrives at its provider", () => {
+  const watch = createHostedWatch(["ollama", "deepthought"])
+  assert.equal(watch.look({ providerID: "deepthought", list: false }), undefined)
+  assert.equal(watch.look({ providerID: "venice", list: false }), "tell")
+  assert.equal(watch.look({ providerID: "venice", list: false }), undefined)
+  // Back on our own model and there again later.
+  assert.equal(watch.look({ providerID: "ollama", list: false }), undefined)
+  assert.equal(watch.look({ providerID: "venice", list: false }), "tell")
+  // Another provider that is not ours is told as well.
+  assert.equal(watch.look({ providerID: "openrouter", list: false }), "tell")
+})
+
+test("the message about a model that is not ours waits until a list is closed", () => {
+  const watch = createHostedWatch(["ollama"])
+  assert.equal(watch.look({ providerID: "venice", list: true }), undefined)
+  assert.equal(watch.look({ providerID: "venice", list: true }), undefined)
+  assert.equal(watch.look({ providerID: "venice", list: false }), "tell")
+  assert.equal(watch.look({ providerID: undefined, list: false }), undefined)
 })

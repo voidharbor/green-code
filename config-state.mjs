@@ -203,6 +203,23 @@ export function createEffortWatch(helpersReady) {
   }
 }
 
+// Says when the model in use is not one of green-code's own, once each time the person arrives
+// at such a provider. `list` says that a list or menu is open, which would cover the message.
+export function createHostedWatch(ours) {
+  let told
+  return {
+    look({ providerID, list }) {
+      if (!providerID || ours.includes(providerID)) {
+        told = undefined
+        return
+      }
+      if (told === providerID || list) return
+      told = providerID
+      return "tell"
+    },
+  }
+}
+
 export function lastUsage(messages) {
   if (!Array.isArray(messages)) return
   const answer = messages.findLast((message) => message.role === "assistant" && message.tokens?.output > 0)

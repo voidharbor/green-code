@@ -1212,6 +1212,7 @@ if command -v node > /dev/null 2>&1; then
     if out=$(node --test "$repo/tests/attached-state.test.mjs" 2>&1); then pass; else fail 'tests/attached-state.test.mjs' "$out"; fi
     if out=$(node --test "$repo/tests/config-state.test.mjs" 2>&1); then pass; else fail 'tests/config-state.test.mjs' "$out"; fi
     if out=$(node --test "$repo/tests/helper-state.test.mjs" 2>&1); then pass; else fail 'tests/helper-state.test.mjs' "$out"; fi
+    if out=$(node --test "$repo/tests/local-sampling.test.mjs" 2>&1); then pass; else fail 'tests/local-sampling.test.mjs' "$out"; fi
 else
     echo '    skipped tests/look-state.test.mjs: node is not installed'
 fi
