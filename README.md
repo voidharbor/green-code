@@ -61,7 +61,7 @@ On a Mac that has never used developer tools, the line first opens Apple's windo
 5. Go to the folder you want to work in and type `green-code`.
 
 
-Type `/models` inside the screen to switch models. Only green-code's own models are listed there: models from other providers set up on the same computer are left out, so a paid cloud model cannot be picked by accident. The one exception is Venice AI: `green-code settings venice on` adds the models of your own Venice account to the list, signed in or not, see "Venice AI models" below. To use any other provider's models, start plain OpenCode for those. `green-code models` fetches the current list from the server and prints it. The server sends only the names of the models and their context sizes. The launcher checks them and writes the config itself, so the server cannot add plugins or commands to it.
+Type `/models` inside the screen to pick the model, its window and the effort on one screen, see "Model, window and effort" below. Only green-code's own models are listed there: models from other providers set up on the same computer are left out, so a paid cloud model cannot be picked by accident. The one exception is Venice AI: `green-code settings venice on` adds the models of your own Venice account to the list, signed in or not, see "Venice AI models" below. To use any other provider's models, start plain OpenCode for those. `green-code models` fetches the current list from the server and prints it. The server sends only the names of the models and their context sizes. The launcher checks them and writes the config itself, so the server cannot add plugins or commands to it.
 
 `green-code whoami` shows who is signed in. `green-code logout` signs out and removes the sign-in from the computer. The next `green-code login` remembers the address. If you sign in again while you are signed in, the old sign-in is ended once the new one has worked.
 
@@ -78,6 +78,7 @@ It runs with `--auto` here too: the model edits files and runs commands on your 
 | `check-rule.md` | What the model is told when the project-check setting is on. |
 | `green-context.tsx` | Opens the `/context` list from the prompt or `/config`. |
 | `context-state.mjs` | Lists the windows for the default model and saves the window and project check choices. |
+| `pick-state.mjs`, `model-notes.json` | The rules of the `/models` screen for model, window and effort, and the one line it shows about each model. The screen itself is drawn by `green-config.tsx`, which also holds `/config` and `/effort`. |
 | `opencode.json` | The Ollama provider and the list of models, for the machine that runs Ollama. When you are signed in, the launcher writes another one to `~/.config/green-code` from the server's list of models. |
 | `server-url` | The address `green-code login` uses when none is given. `https://not-set.invalid` means not set. |
 | `tui.json` | The `phosphor` theme and the list of screen plugins. |
@@ -170,9 +171,25 @@ The project check is on unless you turn it off. Use `green-code settings project
 
 The setting applies to every way of starting green-code. A program that starts `green-code run` should allow time for the check after the last edit. A settings folder with no project-check file means on. A run that must not have the check needs the file with the word off in it.
 
+## Model, window and effort: /models
+
+`/models` opens one screen for the three things that decide how the model answers. The key for the model list and the **Model** row of `/config` open the same screen.
+
+- The list has every model once, with one line on what it is for. The model green-code starts on comes first and is marked `★ recommended`. `●` marks the model in use.
+- **Window** shows the windows that model is offered in. The model's own window has the star.
+- **Effort** shows how much the model thinks first. `auto` has the star for every model: no effort was ever measured for one model against another, so the advice is to let the model decide.
+
+Up and down move through the models, and the two rows below follow. They show what is recommended for the model under the pointer, or what is in use when it is the model in use. Left and right change the window, Tab changes the effort, and typing narrows the list. Enter takes all three at once. Esc leaves everything as it was.
+
+A pick counts for the chat that is open, from its next message on. A chat that holds more than a smaller window is tidied up at once. For the model green-code starts on, the window is also kept for new chats, in the same setting that `/context` and `green-code settings context` use. A model or an effort is not kept that way: the next start goes back to the model the server names as its default.
+
+The line about a model comes from `model-notes.json`, which lies beside the plugins: `{"MODEL": {"note": "one plain line"}}`. A line is cut at 80 signs and is only ever shown, never run. The file in this repo holds what was measured on one machine with a 16 GB card, so the speeds in it are that machine's. A model without a line shows its window. A server does not send such lines yet.
+
+`/context` and `/effort` still open their own lists. The plain model list, where every window is an entry of its own, is the command **Plain model list** or `/modellist`. It also opens by itself should the one screen not work with the engine.
+
 ## Pick the context window
 
-The context window is how much chat and file text the model can hold at once. Type `/context` or open **Context window** in `/config` to see the choices for the default model. The last row, **Project check (friendlyfire)**, turns the same project check on or off.
+The context window is how much chat and file text the model can hold at once. Type `/context` or open **Context window** in `/config` to see the choices for the default model. `/models` shows the same windows beside the model and the effort, and also moves the chat that is open. The last row, **Project check (friendlyfire)**, turns the same project check on or off.
 
 | Window | What changes |
 |---|---|
