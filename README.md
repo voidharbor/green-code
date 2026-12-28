@@ -289,7 +289,7 @@ In `/config`, press Enter on **Mascot style** to keep a particular character acr
 
 The brain uses ordinary terminal cells and true colour. It disappears first as the window shrinks. The mascot sits next to the greeting, model and folder, switches to a smaller drawing on narrow screens and disappears on very short screens.
 
-You type on a cable. A small mascot holds it, it runs under your words to a plug, it lights up once you have typed something, and a signal travels along it while the model works. The face changes while the model thinks or writes a file, when a step fails and when an answer is done. Under the cable are the agent and the effort on the left, the model and where it runs on the right, and below them the keys. **Typing area** in `/config` switches between `cable` and `classic`, the box the engine draws itself, with the face at its right end. **Face in the prompt box** takes the mascot off the cable.
+You type on a cable. A small mascot holds it, it runs under your words, it lights up once you have typed something, and a signal travels along it while the model works. The face changes while the model thinks or writes a file, when a step fails and when an answer is done. Under the cable are the agent and the effort on the left, the model and where it runs on the right, and below them the keys. **Typing area** in `/config` switches between `cable` and `classic`, the box the engine draws itself, with the face at its right end. **Face in the prompt box** takes the mascot off the cable.
 
 When other agents are attached, their badges and names share a line on the home screen. A chat shows them in the sidebar or along the bottom if the terminal is narrow.
 

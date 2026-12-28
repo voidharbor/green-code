@@ -402,7 +402,7 @@ test("hintLine measures with the given ruler", () => {
   assert.deepEqual(hintLine(["/tmp/demo-shop/project"], ["ctrl+p commands"], 60, wide).left, [{ label: "/tmp/demo-sho…" }])
 })
 
-test("signalAt runs to the plug and starts again", () => {
+test("signalAt runs to the end of the cable and starts again", () => {
   assert.deepEqual(signalAt(0, 60), { from: 0, cells: 0, skip: 5 })
   assert.deepEqual(signalAt(2, 60), { from: 0, cells: 2, skip: 3 })
   assert.deepEqual(signalAt(5, 60), { from: 0, cells: 5, skip: 0 })
@@ -410,7 +410,7 @@ test("signalAt runs to the plug and starts again", () => {
   assert.deepEqual(signalAt(63, 60), { from: 58, cells: 2, skip: 0 })
   assert.deepEqual(signalAt(64, 60), { from: 59, cells: 1, skip: 0 })
   assert.deepEqual(signalAt(65, 60), signalAt(0, 60))
-  // Never past the plug, whatever the step.
+  // Never past the end, whatever the step.
   for (let step = -70; step < 200; step++) {
     const { from, cells, skip } = signalAt(step, 60)
     assert.ok(from >= 0 && cells >= 0 && skip >= 0 && from + cells <= 60 && skip + cells <= 5, `step ${step}`)

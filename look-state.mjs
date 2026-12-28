@@ -243,7 +243,7 @@ export function hintLine(left, right, room, measure = (text) => [...text].length
   return { left: start, right: end }
 }
 
-// The signal on the cable while the model works: a few cells that run to the plug and start
+// The signal on the cable while the model works: a few cells that run to its end and start
 // again from the left. `skip` says how many of them are still off the cable at its start.
 export function signalAt(step, width, size = 5) {
   if (width < 1) return { from: 0, cells: 0, skip: 0 }

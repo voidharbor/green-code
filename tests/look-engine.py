@@ -25,7 +25,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 VERSION = "1.18.34"
-PLUG = "━█═"
+CABLE = "╰──"
 EXAMPLE = "What should we work on?"
 
 passed = failed = 0
@@ -159,10 +159,10 @@ class Screen:
 def cable(folder, env, model):
     screen = Screen(folder, env, {})
     try:
-        check("the cable is drawn", screen.wait_for(PLUG), screen.shown())
+        check("the cable is drawn", screen.wait_for(CABLE), screen.shown())
         shown = screen.shown()
-        run = screen.row_with(PLUG)
-        check("it leaves the mascot's feet and ends in the plug", re.search(r"▝▘  ▝▘ ╰─+" + PLUG, run), run)
+        run = screen.row_with(CABLE)
+        check("it leaves the mascot's feet and runs on, with nothing at its end", re.search(r"▝▘  ▝▘ ╰─+$", run), run)
         check("the engine's bar and its own words around the example are gone", "┃" not in shown and "Ask anything" not in shown, shown)
         first = screen.row_with("╮")
         check("the mascot's face is on the row of the words", re.search(r"▐╡.{4}╞█╮ +" + re.escape(EXAMPLE), first), first)
@@ -184,17 +184,17 @@ def cable(folder, env, model):
         end = time.monotonic() + 10
         signal_seen = False
         while time.monotonic() < end and not signal_seen:
-            signal_seen = "━━" in screen.row_with(PLUG)
+            signal_seen = "━━" in screen.row_with(CABLE)
             time.sleep(0.1)
-        check("and a signal runs along the cable", signal_seen, screen.row_with(PLUG))
+        check("and a signal runs along the cable", signal_seen, screen.row_with(CABLE))
         shown = screen.shown()
         check("the chat has the cable too and no bar under it", "┃" not in shown.split("▗▄▄▄▄▖")[-1], shown)
         model.go.set()
         check("the answer arrives", screen.wait_for("STUB DONE"), screen.shown())
         check("and the key that stops it goes away", screen.gone_within("esc interrupt"), screen.shown())
         time.sleep(1)
-        run = screen.row_with(PLUG)
-        check("and the signal with it", "━━" not in run and PLUG in run, run)
+        run = screen.row_with(CABLE)
+        check("and the signal with it", re.search(r"╰─+$", run), run)
     finally:
         model.go.set()
         screen.stop()
@@ -205,7 +205,7 @@ def classic(folder, env):
     try:
         check("classic: the engine's own box is back", screen.wait_for("Ask anything"), screen.shown())
         shown = screen.shown()
-        check("classic: with its bar and without the cable", "┃" in shown and PLUG not in shown and "╰" not in shown, shown)
+        check("classic: with its bar and without the cable", "┃" in shown and "╰" not in shown, shown)
         status = screen.row_with("Build")
         check("classic: the face is at the right end of its row", re.search(r"Build .*Stub.*╡.{4}╞", status), status)
         screen.type("hello box")
@@ -217,13 +217,13 @@ def classic(folder, env):
 def no_face(folder, env):
     screen = Screen(folder, env, {"green_code_face": False})
     try:
-        check("without the face: the cable is drawn", screen.wait_for(PLUG), screen.shown())
+        check("without the face: the cable is drawn", screen.wait_for(CABLE), screen.shown())
         shown = screen.shown()
         first = screen.row_with("╮")
         check("without the face: it starts at a socket", re.search(r" █╮ +" + re.escape(EXAMPLE), first) and "╡" not in first, first)
         check("without the face: no small mascot", "▗▄▄▄▄▖" not in shown and "▝▘  ▝▘" not in shown, shown)
-        run = screen.row_with(PLUG)
-        check("without the face: the cable still ends in the plug", re.search(r" ╰─+" + PLUG, run), run)
+        run = screen.row_with(CABLE)
+        check("without the face: the cable runs on the same way", re.search(r" ╰─+$", run), run)
     finally:
         screen.stop()
 

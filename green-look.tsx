@@ -831,9 +831,6 @@ function Cable(props: { api: TuiPluginApi; art?: Art; host: any; onModel?: (mode
                 </box>
               </Show>
             </box>
-            <text fg={ink().lit}>━</text>
-            <text fg={ink().body}>█</text>
-            <text fg={ink().soft}>═</text>
             <box width={2} flexShrink={0} />
           </box>
         </box>
