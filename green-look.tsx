@@ -603,6 +603,25 @@ function put(node: any, key: string, value: unknown, stamp: unknown = value) {
   settled.set(node, { ...record, [key]: stamp })
 }
 
+// What the program sets again later on would undo this. Its tint comes back with every theme,
+// and it gives the bar a new colour with every change of agent, which switches the whole frame
+// of the bar back on, around the words. So a part stops taking those values from anyone.
+function deafen(node: any, keys: string[]) {
+  const record = settled.get(node) ?? {}
+  for (const key of keys) {
+    if (record["deaf " + key]) continue
+    let owner = Object.getPrototypeOf(node)
+    let slot: PropertyDescriptor | undefined
+    while (owner && !(slot = Object.getOwnPropertyDescriptor(owner, key))) owner = Object.getPrototypeOf(owner)
+    const get = slot?.get
+    // Without a getter to pass on, the part would lose the value it has.
+    if (!get) continue
+    Object.defineProperty(node, key, { configurable: true, get() { return get.call(this) }, set() {} })
+    record["deaf " + key] = true
+  }
+  settled.set(node, record)
+}
+
 // The program sets the grey example again whenever it likes, in its own words around it. So
 // the field itself drops those words from whatever it is given.
 function plainExamples(area: any) {
@@ -625,13 +644,17 @@ function plainExamples(area: any) {
 // Switches off what makes the box the program's. Asked again after every change on the screen.
 function strip(parts: BoxParts, theme: string) {
   const { area, slab, bar, cap, keys, status, list } = parts
-  put(bar, "border", false)
+  // Asked of the bar itself every time: should its frame come back another way, it goes again.
+  if (bar.border !== false) bar.border = false
+  deafen(bar, ["borderColor", "borderStyle", "focusedBorderColor", "customBorderChars"])
   if (list) put(list, "customBorderChars", thin)
   for (const side of ["paddingLeft", "paddingRight", "paddingTop"]) put(slab, side, 0)
   for (const row of [cap, keys, status]) put(row, "visible", false)
   put(slab, "backgroundColor", "transparent", theme)
+  deafen(slab, ["backgroundColor"])
   put(area, "backgroundColor", "transparent", theme)
   put(area, "focusedBackgroundColor", "transparent", theme)
+  deafen(area, ["backgroundColor", "focusedBackgroundColor"])
   put(area, "cursorStyle", { style: "block", blinking: true }, "block")
   plainExamples(area)
 }

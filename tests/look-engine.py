@@ -156,6 +156,14 @@ class Screen:
         os.close(self.terminal)
 
 
+def whole(screen):
+    """The cable is right under the row of the words, and nothing of the engine's box is around them."""
+    rows = screen.shown().splitlines()
+    at = next((index for index, row in enumerate(rows) if "╮" in row), -1)
+    # The thick cells are the signal of a running answer.
+    return at >= 0 and re.search(r"▝▘  ▝▘ ╰[─━]+$", rows[at + 1]) is not None and "┃" not in rows[at] and "╹" not in rows[at + 1]
+
+
 def cable(folder, env, model):
     screen = Screen(folder, env, {})
     try:
@@ -171,6 +179,20 @@ def cable(folder, env, model):
         check("and it is there once", shown.count("Stand-in") == 2 and shown.count("Build") == 1, shown)
         keys = screen.row_with("commands")
         check("the keys are under it, the agents on the left", re.search(r"tab agents +ctrl\+p commands", keys), keys)
+
+        # The engine gives its bar a new colour with each of these, which once brought the bar back.
+        os.write(screen.terminal, b"\t")
+        check("the key for the agents picks the next one", screen.wait_for("Plan"), screen.shown())
+        check("and the typing area stays whole", whole(screen), screen.shown())
+        os.write(screen.terminal, b"\t")
+        check("and back", screen.wait_for("Build") and "Plan" not in screen.shown() and whole(screen), screen.shown())
+        screen.type("!")
+        check("an exclamation mark starts a command for the shell", screen.wait_for("exit shell mode"), screen.shown())
+        status = screen.row_with("Shell")
+        check("the row names it and keeps the model", re.search(r"Shell .*Stub · Stand-in", status), status)
+        check("and the typing area stays whole", whole(screen) and "A command for the shell" in screen.row_with("╮"), screen.shown())
+        os.write(screen.terminal, b"\x1b")
+        check("escape leaves it", screen.wait_for("tab agents") and whole(screen), screen.shown())
 
         screen.type("hello cable")
         first = screen.row_with("╮")
@@ -188,13 +210,13 @@ def cable(folder, env, model):
             time.sleep(0.1)
         check("and a signal runs along the cable", signal_seen, screen.row_with(CABLE))
         shown = screen.shown()
-        check("the chat has the cable too and no bar under it", "┃" not in shown.split("▗▄▄▄▄▖")[-1], shown)
+        check("the chat has the cable too and no bar under it", "┃" not in shown.split("▗▄▄▄▄▖")[-1] and whole(screen), shown)
         model.go.set()
         check("the answer arrives", screen.wait_for("STUB DONE"), screen.shown())
         check("and the key that stops it goes away", screen.gone_within("esc interrupt"), screen.shown())
         time.sleep(1)
         run = screen.row_with(CABLE)
-        check("and the signal with it", re.search(r"╰─+$", run), run)
+        check("and the signal with it", re.search(r"╰─+$", run) and whole(screen), screen.shown())
     finally:
         model.go.set()
         screen.stop()
