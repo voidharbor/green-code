@@ -8,9 +8,11 @@ import { after, test } from "node:test"
 const root = mkdtempSync(join(tmpdir(), "green-context-"))
 after(() => rmSync(root, { recursive: true, force: true }))
 process.env.XDG_CONFIG_HOME = root
+// Inside a running green-code this names the real config, which is none of this test's business.
+delete process.env.OPENCODE_CONFIG
 const { settingsFolder } = await import("../config-state.mjs")
 assert.equal(settingsFolder, join(root, "green-code"))
-const { contextChoices, contextSummary } = await import("../context-state.mjs")
+const { contextChoices, contextSummary, defaultModel } = await import("../context-state.mjs")
 
 const model = (id, context, serverID) => ({
   id, name: id, limit: { context }, api: serverID ? { id: serverID } : undefined,
@@ -143,4 +145,30 @@ test("a larger window on the same server model reloads nothing", () => {
     defaultRow.description,
     "Same model, more room. A full window reads slower. No reload.",
   ])
+})
+
+test("the list stays whole when a picked window is the engine's model", () => {
+  const more = model("NAME-256k", 262144, "NAME")
+  const picked = { ...state(more, normal, limit), config: { model: "local/NAME-64k" } }
+  const titles = (choices) => choices.options.map((option) => option.title).slice(0, 3)
+  const whole = ["65,536 tokens", "131,072 tokens (default)", "262,144 tokens"]
+  // Without the launcher's file, the pick's own name leads back to the model.
+  delete process.env.OPENCODE_CONFIG
+  assert.equal(defaultModel(picked.config, picked.provider), "local/NAME")
+  assert.deepEqual(titles(contextChoices(picked, "64k", "")), whole)
+  assert.equal(contextChoices(picked, "64k", "").current, "64k")
+  // With it, the file decides, whatever the engine was told.
+  const file = join(root, "saved.json")
+  writeFileSync(file, JSON.stringify({ model: "local/NAME" }))
+  assert.equal(defaultModel({ model: "local/other" }, picked.provider, file), "local/NAME")
+  process.env.OPENCODE_CONFIG = file
+  assert.deepEqual(titles(contextChoices(picked, "256k", "")), whole)
+  delete process.env.OPENCODE_CONFIG
+  // A model whose own name ends like a window is not cut short when no shorter model exists.
+  const odd = state(model("NAME-64k", 65536))
+  odd.config.model = "local/NAME-64k"
+  assert.equal(defaultModel(odd.config, odd.provider), "local/NAME-64k")
+  // A file that is not JSON, or names nothing, is passed over.
+  writeFileSync(file, "not json")
+  assert.equal(defaultModel(picked.config, picked.provider, file), "local/NAME")
 })

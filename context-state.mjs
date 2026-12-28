@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { clean, parseProjectCheck, readSetting, saveSetting } from "./config-state.mjs"
 
 const label = /^[0-9]{1,4}k$/
@@ -27,8 +28,24 @@ function windowSize(model) {
   return /^[0-9]+$/.test(digits) ? Number(digits) : undefined
 }
 
+// The launcher hands a picked window to the engine as the config's model, so the engine's own
+// idea of the default is the pick. The file the launcher wrote still names the model itself.
+export function defaultModel(config, provider, file = process.env.OPENCODE_CONFIG) {
+  try {
+    const saved = JSON.parse(readFileSync(file, "utf8")).model
+    if (typeof saved === "string" && saved.includes("/")) return saved
+  } catch {
+    // No such file, or not ours to read: the engine's config is all there is.
+  }
+  const named = config.model ?? ""
+  const [providerID, ...rest] = named.split("/")
+  const plain = rest.join("/").replace(/-[0-9]{1,4}k$/, "")
+  const models = provider.find((entry) => entry.id === providerID)?.models ?? {}
+  return models[plain] ? `${providerID}/${plain}` : named
+}
+
 function windowRows({ provider, config }) {
-  const [providerID, ...rest] = (config.model ?? "").split("/")
+  const [providerID, ...rest] = defaultModel(config, provider).split("/")
   const name = rest.join("/")
   const models = provider.find((entry) => entry.id === providerID)?.models ?? {}
   const base = windowSize(models[name])
