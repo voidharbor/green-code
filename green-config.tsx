@@ -423,7 +423,8 @@ function createRows(api: TuiPluginApi, state: State, prompt: () => Prompt | unde
       setting("List the models of Venice AI", state.venice),
       picker("Model", prompt()?.name ?? "none", "model.list"),
       ...effort(),
-      picker("Context window", contextSummary(), "green-code.context"),
+      // The list's own message sits under this menu, so the hint row says when a pick counts.
+      { ...picker("Context window", contextSummary(), "green-code.context"), note: "takes effect at the next start" },
       picker("Terminal look", lookFor(theme)?.title ?? "custom", "green-code.look"),
       saved("Mascot style", "green_code_character", mascotChoices, "Theme default"),
       saved("Brain art", "green_code_brain", { Blocks: "blocks", ASCII: "ascii", Off: "off" }, "Blocks"),
