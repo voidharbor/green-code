@@ -240,8 +240,9 @@ function guardEffort(api: TuiPluginApi, state: State) {
   api.lifecycle.onDispose(api.event.on("session.created", (event) => watch.created(event.properties.info.id)))
 }
 
-// How many letters of a choice and its note fit in a list of the program's usual width.
-const usualLine = 45
+// How many letters of a choice and its note fit in a list of the program's usual width (1.18.34).
+// In the widest list it is 108, on a screen of 118 columns or more.
+const usualLine = 52
 
 // /effort: what Ctrl+T steps through, as a list to pick from.
 function openEffort(api: TuiPluginApi, state: State) {
@@ -269,7 +270,7 @@ function openEffort(api: TuiPluginApi, state: State) {
     />
   ))
   // The usual width cuts a long line off, and what ultracode costs is at the end of its line.
-  if (choices.values.some((value, at) => value.length + choices.notes[at].length > usualLine)) api.ui.dialog.setSize("xlarge")
+  if (choices.values.some((value, at) => `${value} ${choices.notes[at]}`.length > usualLine)) api.ui.dialog.setSize("xlarge")
 }
 
 // ---- Model, window and effort on one screen ----
