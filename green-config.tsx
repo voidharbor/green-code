@@ -1,11 +1,12 @@
 /** @jsxImportSource @opentui/solid */
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
+import { join } from "node:path"
 import type { TuiPluginApi, TuiPluginModule } from "@opencode-ai/plugin/tui"
 import { useTerminalDimensions } from "@opentui/solid"
 import { catchError, createEffect, createMemo, createRoot, createSignal, For, getOwner, Index, onCleanup, Show, untrack } from "solid-js"
 import {
-  clean, createEffortWatch, createHostedWatch, effortChoices, fit, helperEffort, hintRow, lastUsage, move, nameRoom, nextValue, onMessageMs,
+  clean, createEffortWatch, createHostedWatch, createRenameWatch, effortChoices, fit, helperEffort, hintRow, lastUsage, move, nameRoom, nextValue, onMessageMs,
   parseAutoApprove, parseProjectCheck, parseVenice, readSetting, saveError, saveSetting, settingsFolder, stepsTo, valueColumn, visible, windowOf,
 } from "./config-state.mjs"
 import { contextChoices, contextSummary, defaultModel } from "./context-state.mjs"
@@ -162,10 +163,21 @@ function pickEffort(api: TuiPluginApi, state: State, list: string[], from: strin
   setEffort(api, list, from, to)
 }
 
+// The effort the program keeps for each model, by the model's full name.
+function rememberedEfforts(api: TuiPluginApi): Record<string, unknown> {
+  try {
+    return JSON.parse(readFileSync(join(api.state.path.state, "model.json"), "utf8"))?.variant ?? {}
+  } catch {
+    return {}
+  }
+}
+
 // Takes ultracode back when it was not the person who switched it on, and says so when it was.
+// Someone who last used an effort by its old name gets it by the new one.
 // The program does not report a changed effort, but it cannot change without a new frame.
 function guardEffort(api: TuiPluginApi, state: State) {
   const watch = state.effortWatch
+  const renamed = createRenameWatch(rememberedEfforts(api))
   let row: any
   const look = () => {
     const chat = sessionID(api) ?? ""
@@ -182,7 +194,9 @@ function guardEffort(api: TuiPluginApi, state: State) {
         duration: onMessageMs,
       })
     }
-    const answer = watch.look({
+    const variants = variantsOf(api, prompt)
+    const offered = Object.keys(variants ?? {})
+    const seen = {
       chat,
       model: `${prompt.providerID}/${prompt.modelID}`,
       effort: prompt.variant,
@@ -190,14 +204,14 @@ function guardEffort(api: TuiPluginApi, state: State) {
       // The newest messages arrive in one go. After a long run none of them is the person's.
       loaded: !chat || api.state.session.messages(chat).length > 0,
       time: performance.now(),
-    })
-    if (answer === "back" || answer === "none") {
-      setEffort(api, Object.keys(variantsOf(api, prompt) ?? {}), prompt.variant, "auto")
     }
+    const answer = watch.look(seen)
+    // A list without "auto" ends at nothing picked, which is the same.
+    if (answer === "back" || answer === "none") setEffort(api, offered, prompt.variant, "auto")
     if (answer === "none") {
       api.ui.toast({
         variant: "info",
-        message: "ultracode is not available in this start. The effort is auto.",
+        message: `ultracode is not available in this start. The effort is ${effortChoices(variants, undefined, helpersReady)?.current ?? "default"}.`,
         duration: onMessageMs,
       })
     }
@@ -210,6 +224,11 @@ function guardEffort(api: TuiPluginApi, state: State) {
     }
     // A message cannot be taken down, only replaced.
     if (answer === "off") api.ui.toast({ variant: "info", message: "ultracode is off." })
+
+    const lastEffort = () => api.state.session.messages(chat).findLast((message) => message.role === "user")?.model?.variant
+    const rename = renamed.look({ ...seen, offered, lastEffort })
+    if (rename) setEffort(api, offered, prompt.variant, "low")
+    if (rename === "tell") api.ui.toast({ variant: "info", message: "fast is now called low.", duration: onMessageMs })
   }
   // Right after the frame, while the box still shows exactly what the program has.
   const afterFrame = () => queueMicrotask(look)
@@ -220,6 +239,9 @@ function guardEffort(api: TuiPluginApi, state: State) {
   }))
   api.lifecycle.onDispose(api.event.on("session.created", (event) => watch.created(event.properties.info.id)))
 }
+
+// How many letters of a choice and its note fit in a list of the program's usual width.
+const usualLine = 45
 
 // /effort: what Ctrl+T steps through, as a list to pick from.
 function openEffort(api: TuiPluginApi, state: State) {
@@ -246,8 +268,8 @@ function openEffort(api: TuiPluginApi, state: State) {
       }}
     />
   ))
-  // What ultracode costs is at the end of its line, and the usual width cuts it off.
-  if (choices.values.includes(helperEffort)) api.ui.dialog.setSize("xlarge")
+  // The usual width cuts a long line off, and what ultracode costs is at the end of its line.
+  if (choices.values.some((value, at) => value.length + choices.notes[at].length > usualLine)) api.ui.dialog.setSize("xlarge")
 }
 
 // ---- Model, window and effort on one screen ----

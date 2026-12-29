@@ -245,6 +245,39 @@ export function createEffortWatch(helpersReady) {
   }
 }
 
+// The effort low was called fast before. The program still has the old word for a model in its file
+// and in the messages of older chats, finds no such effort and goes on as if nothing was picked.
+// `look` gets what the screen shows after each frame and answers "step" when the effort has to be
+// set to low instead, or "tell" when the person has to hear why as well, which is once in a start.
+// `remembered` is the program's file, `offered` what the model has, `lastEffort` reads the effort
+// of the newest message the person sent in this chat. The other words are those of the watch above.
+export function createRenameWatch(remembered) {
+  const [before, now] = ["fast", "low"]
+  const models = new Set(Object.keys(remembered ?? {}).filter((model) => remembered[model] === before))
+  let seen
+  let told = false
+  return {
+    look({ chat, model, effort, offered, list, loaded, lastEffort }) {
+      // A chat that is opened puts its own effort in the place of the remembered one.
+      if (chat !== seen) {
+        seen = undefined
+        if (!loaded) return
+        seen = chat
+        if (chat && lastEffort() === before) models.add(model)
+      }
+      // From here on the effort is one that the program knows, and nothing picked is the person's own pick.
+      if (effort) return void models.delete(model)
+      // A list or menu that is open may be about to set the effort, and it covers the message.
+      if (list || !models.has(model) || !offered.includes(now) || offered.includes(before)) return
+      // Not forgotten yet: the program may read its file later than this, and the box shows then
+      // that nothing is picked again.
+      if (told) return "step"
+      told = true
+      return "tell"
+    },
+  }
+}
+
 // Says when the model in use is not one of green-code's own, once each time the person arrives
 // at such a provider. `list` says that a list or menu is open, which would cover the message.
 export function createHostedWatch(ours) {
