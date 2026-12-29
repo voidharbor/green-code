@@ -174,9 +174,9 @@ test("effortChoices offers the levels in the order of the config, and max stands
   assert.deepEqual(choices.notes, [
     "No thinking. The answer starts at once.",
     "A short think first.",
-    "A short think, like medium. This model does not tell the two apart.",
+    "A short think, like medium: this model shows no difference.",
     "Usually a longer think.",
-    "The model decides how long. About as long as xhigh. The default, and what every test was run with.",
+    "The default, used in every test: the model decides, about as long as xhigh.",
     "Asks Claude. Text leaves this computer and uses your plan.",
   ])
   for (const level of choices.values) assert.equal(effortChoices(levels, level).current, level)

@@ -119,9 +119,9 @@ export function hintRow(pieces, max) {
 const levelNotes = {
   low: "No thinking. The answer starts at once.",
   medium: "A short think first.",
-  high: "A short think, like medium. This model does not tell the two apart.",
+  high: "A short think, like medium: this model shows no difference.",
   xhigh: "Usually a longer think.",
-  max: "The model decides how long. About as long as xhigh. The default, and what every test was run with.",
+  max: "The default, used in every test: the model decides, about as long as xhigh.",
 }
 
 // The names auto and fast are from before there were levels. A config may still have them.

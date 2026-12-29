@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { effortChoices } from "../config-state.mjs"
 import {
-  effortFor, matching, optionCells, optionLines, optionText, parseNotes, pickHints, pickLines, pickMarks, pickModels, placeOf, placeWords,
+  effortFor, matching, optionCells, optionLines, optionText, parseFacts, parseNotes, pickHints, pickLines, pickMarks, pickModels, placeOf, placeWords,
   recommendedEffort, stepIn, summary, windowFor, windowName, wrapLines,
 } from "../pick-state.mjs"
 
@@ -126,6 +126,49 @@ test("the window shown is the chosen one, else the one in use, else the recommen
   // The same entry name at another provider is not the model in use.
   assert.equal(windowFor(away, undefined, { providerID: "home", modelID: "big" }).entry, "big")
   assert.equal(windowFor(small, "64k", inUse).entry, "small")
+})
+
+const levels = { low: { reasoningEffort: "none" }, medium: { reasoningEffort: "minimal" }, high: { reasoningEffort: "low" }, xhigh: { reasoningEffort: "high" }, max: {}, ultracode: {} }
+
+test("with the levels of today the recommended effort is max, the default", () => {
+  assert.equal(recommendedEffort(effortChoices(levels, undefined)), "max")
+  assert.equal(recommendedEffort(effortChoices(levels, undefined), ["low"]), "max")
+  // A level the model cannot do is never the recommended one.
+  assert.equal(recommendedEffort({ values: ["low", "high"] }, ["low"]), "high")
+  assert.equal(effortFor(effortChoices(levels, undefined), undefined, undefined, ["low"]), "max")
+  assert.equal(effortFor(effortChoices(levels, undefined), "low", undefined, ["low"]), "low")
+})
+
+test("what the file says about a model's effort is read as plain lines and level names", () => {
+  const facts = parseFacts(JSON.stringify({
+    still: { note: "x", effort: "  Does not\nthink.\x1b[2J " }, broken: { effort: "low does not work.", avoid: ["low", 7, "UP PER", "x".repeat(40)] },
+    plain: { note: "only a note" }, text: "a line", nothing: null, only: { avoid: ["fast"] },
+  }))
+  assert.deepEqual(facts, {
+    still: { effort: "Does not think.[2J", avoid: [] }, broken: { effort: "low does not work.", avoid: ["low"] }, only: { effort: "", avoid: ["fast"] },
+  })
+  for (const text of ["", "not json", "[]", "7"]) assert.deepEqual(parseFacts(text), {})
+  const [row] = pickModels([{ id: "p", models: { m: { id: "m", name: "m" } } }], "", {}, { m: { effort: "No levels.", avoid: ["low"] } })
+  assert.equal(row.effortNote, "No levels.")
+  assert.deepEqual(row.avoid, ["low"])
+  assert.deepEqual(pickModels([{ id: "p", models: { m: { id: "m", name: "m" } } }])[0].avoid, [])
+})
+
+test("the facts in the repo name models and levels the config has", () => {
+  const text = readFileSync(new URL("../model-notes.json", import.meta.url), "utf8")
+  const config = JSON.parse(readFileSync(new URL("../opencode.json", import.meta.url), "utf8"))
+  const models = config.provider.ollama.models
+  for (const [name, fact] of Object.entries(parseFacts(text))) {
+    // A model the server has and this file does not list yet is fine. A level nobody has is not.
+    const variants = Object.keys((models[name] ?? Object.values(models)[0]).variants)
+    for (const level of fact.avoid) assert.ok(variants.includes(level), `${name} avoids ${level}`)
+  }
+})
+
+test("a choice that does not work on a model has a cross", () => {
+  assert.equal(optionText({ text: "low", on: false, star: false, off: true }), " ✗ low  ")
+  assert.equal(optionText({ text: "low", on: true, star: false, off: true }), "[✗ low] ")
+  assert.equal(optionText({ text: "max", on: false, star: true, off: false }), " ★ max  ")
 })
 
 test("the recommended effort lets the model decide", () => {

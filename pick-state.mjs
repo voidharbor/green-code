@@ -21,12 +21,36 @@ export function parseNotes(text) {
   if (!table || typeof table !== "object" || Array.isArray(table)) return {}
   const notes = {}
   for (const [name, entry] of Object.entries(table)) {
-    const note = typeof entry === "string" ? entry : entry?.note
-    if (typeof note !== "string") continue
-    const line = clean(note.replace(/\s+/g, " ")).trim()
-    if (line) notes[name] = [...line].slice(0, noteSigns).join("")
+    const note = oneLine(typeof entry === "string" ? entry : entry?.note)
+    if (note) notes[name] = note
   }
   return notes
+}
+
+// A line from the file: on one row, cut short, with nothing a terminal acts on.
+function oneLine(text) {
+  if (typeof text !== "string") return ""
+  return [...clean(text.replace(/\s+/g, " ")).trim()].slice(0, noteSigns).join("")
+}
+
+// Besides what it is for, the file can say a word about a model's effort: that the levels change
+// nothing on it, or, with `avoid`, which of them do not work on it.
+export function parseFacts(text) {
+  let table
+  try {
+    table = JSON.parse(text)
+  } catch {
+    return {}
+  }
+  if (!table || typeof table !== "object" || Array.isArray(table)) return {}
+  const facts = {}
+  for (const [name, entry] of Object.entries(table)) {
+    if (!entry || typeof entry !== "object") continue
+    const effort = oneLine(entry.effort)
+    const avoid = Array.isArray(entry.avoid) ? entry.avoid.filter((level) => typeof level === "string" && /^[a-z]{1,16}$/.test(level)) : []
+    if (effort || avoid.length) facts[name] = { effort, avoid }
+  }
+  return facts
 }
 
 // 131,072 tokens are "128K", the name people know a window by. A place that counts in round
@@ -48,7 +72,7 @@ function windowSize(model) {
 // MODEL when MODEL is listed too, the way the launcher and /context name them. The model
 // green-code starts on comes first and is the recommended one, and its own entry is the
 // recommended window of every model.
-export function pickModels(providers, defaultModel = "", notes = {}) {
+export function pickModels(providers, defaultModel = "", notes = {}, facts = {}) {
   const rows = []
   for (const provider of providers ?? []) {
     const models = provider.models ?? {}
@@ -71,6 +95,8 @@ export function pickModels(providers, defaultModel = "", notes = {}) {
         id,
         name: clean(String(model.name ?? id)),
         note: notes[id] ?? "",
+        effortNote: facts[id]?.effort ?? "",
+        avoid: facts[id]?.avoid ?? [],
         recommended: `${provider.id}/${id}` === defaultModel,
         windows: windows.filter((window) => window.size !== undefined || window.entry === id).sort((a, b) => (a.size ?? 0) - (b.size ?? 0)),
       })
@@ -157,15 +183,18 @@ export function windowFor(row, chosen, inUse) {
 
 // No effort was ever measured for one model against another, so the recommended one is the same
 // for all: the model decides for itself. `choices` is what effortChoices answers.
-export function recommendedEffort(choices) {
-  return choices?.values.includes("auto") ? "auto" : choices?.values[0]
+// "max" is that level by its new name, "auto" by its old one. A level the model cannot do is
+// never the recommended one.
+export function recommendedEffort(choices, avoid = []) {
+  const values = (choices?.values ?? []).filter((value) => !avoid.includes(value))
+  return ["max", "auto"].find((value) => values.includes(value)) ?? values[0]
 }
 
 // The same for the effort. `current` is the effort of the model in use, and nothing for any other.
-export function effortFor(choices, chosen, current) {
+export function effortFor(choices, chosen, current, avoid = []) {
   if (!choices) return
   if (choices.values.includes(chosen)) return chosen
-  return choices.values.includes(current) ? current : recommendedEffort(choices)
+  return choices.values.includes(current) ? current : recommendedEffort(choices, avoid)
 }
 
 // Left and right, and round at the ends.
@@ -182,8 +211,9 @@ export function summary(row, window, effort) {
 
 // One choice of the window row or the effort row as it is drawn: the picked one in brackets, the
 // recommended one with a star.
-export function optionText({ text, on, star }) {
-  const word = (star ? "★ " : "") + text
+export function optionText({ text, on, star, off }) {
+  // A cross for a choice that does not work on this model.
+  const word = (star ? "★ " : off ? "✗ " : "") + text
   return on ? `[${word}] ` : ` ${word}  `
 }
 

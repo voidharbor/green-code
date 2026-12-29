@@ -373,7 +373,9 @@ def boxed(screen, title):
 def pick(folder, env):
     """Model, window and effort on one screen, and the old lists beside it."""
     title = "Model, window and effort"
-    efforts = {"auto": {}, "fast": {"reasoningEffort": "none"}, "ultracode": {}}
+    efforts = {"low": {"reasoningEffort": "none"}, "medium": {"reasoningEffort": "minimal"}, "high": {"reasoningEffort": "low"},
+               "xhigh": {"reasoningEffort": "high"}, "max": {}, "ultracode": {}}
+    levels = r"low +medium +high +xhigh"
     config = json.loads((folder / "opencode.json").read_text())
     address = config["provider"]["standin"]["options"]["baseURL"]
 
@@ -390,6 +392,10 @@ def pick(folder, env):
                 "qwen4-2bit": entry("qwen4-2bit", 131072, variants=efforts),
                 "ornith-2bit": entry("ornith-2bit", 65536, variants=efforts),
                 "bare": entry("bare", 32768),
+                # Two models the notes file says something about: no level changes anything on the
+                # first, and one level does not work on the second.
+                "nemotron-bolt": entry("nemotron-bolt", 65536, variants=efforts),
+                "qwen4-3bit-gsq": entry("qwen4-3bit-gsq", 65536, variants=efforts),
                 "qwen4-2bit-64k": entry("qwen4-2bit 64k", 65536, id="qwen4-2bit", variants=efforts),
             },
         }, "elsewhere": {
@@ -437,17 +443,18 @@ def pick(folder, env):
         check("pick: a paid place with many models is one line that says how to find one",
               crowd >= 0 and rows[crowd + 1].strip() == "8 models. Type a name to find one." and "crowd-3" not in shown, shown)
         check("pick: the window row has both windows, the model's own picked and starred", re.search(r"Window +64K +\[★ 128K\]", shown), shown)
-        check("pick: the effort row lets the model decide", re.search(r"Effort +\[★ auto\] +fast +ultracode", shown), shown)
+        check("pick: the effort row has the levels, the default picked and starred", re.search(rf"Effort +{levels} +\[★ max\] +ultracode", shown), shown)
+        check("pick: and under it what the picked level means", re.search(r"Effort .*\n +The default, used in every test", shown), shown)
 
         press(screen, "down")
         shown = boxed(screen, title)
         check("pick: another model brings its own window", re.search(r"❯ +ornith-2bit", shown) and re.search(r"Window +\[★ 64K\]", shown), shown)
-        check("pick: and the row says how large it is", re.search(r"Window +\[★ 64K\] +65,536 tokens", shown), shown)
+        check("pick: and the row under it says how large it is", re.search(r"Window +\[★ 64K\]\n +65,536 tokens", shown), shown)
         press(screen, "enter")
         check("pick: enter closes the screen", screen.gone_within(title), screen.shown())
-        check("pick: and says what is in use", screen.wait_for("ornith-2bit · 64K · auto.", 10), screen.shown())
+        check("pick: and says what is in use", screen.wait_for("ornith-2bit · 64K · max.", 10), screen.shown())
         status = screen.row_with("Build")
-        check("pick: the typing area shows the model and the effort", re.search(r"Build · auto +ornith-2bit · Stand-in", status), status)
+        check("pick: the typing area shows the model and the effort", re.search(r"Build · max +ornith-2bit · Stand-in", status), status)
 
         # The engine registers its own commands again after a pick. Its list once came back here.
         command(screen, "/models")
@@ -460,15 +467,16 @@ def pick(folder, env):
               and recent < next(at for at, row in enumerate(rows) if "on your sign-in server, free" in row), screen.shown())
         press(screen, "down")
         press(screen, "left")
-        press(screen, "tab")
+        # From max the levels go on to ultracode and then round to low.
+        press(screen, "tab", 2)
         shown = boxed(screen, title)
         check("pick: left and right change the window", re.search(r"Window +\[64K\] +★ 128K", shown), shown)
-        check("pick: tab changes the effort", re.search(r"Effort +★ auto +\[fast\] +ultracode", shown), shown)
+        check("pick: tab changes the effort", re.search(r"Effort +\[low\] +medium +high +xhigh +★ max +ultracode", shown), shown)
         press(screen, "enter")
         # The message is as wide as its box allows, so its second sentence may go on in the next row.
-        check("pick: all three are taken at once", screen.wait_for("qwen4-2bit · 64K · fast.", 10) and "New chats start" in screen.shown(), screen.shown())
+        check("pick: all three are taken at once", screen.wait_for("qwen4-2bit · 64K · low.", 10) and "New chats start" in screen.shown(), screen.shown())
         status = screen.row_with("Build")
-        check("pick: the chat runs in that window with that effort", re.search(r"Build · fast +qwen4-2bit 64k · Stand-in", status), status)
+        check("pick: the chat runs in that window with that effort", re.search(r"Build · low +qwen4-2bit 64k · Stand-in", status), status)
         check("pick: the window is kept for new chats, the way /context keeps it",
               saved.exists() and saved.read_text() == "64k\n", saved.read_text() if saved.exists() else "no file")
 
@@ -493,12 +501,28 @@ def pick(folder, env):
         check("pick: a model of the folded place is found by typing its name",
               re.search(r"❯ +crowd-3 +128K window", shown) and "Type a name to find one" not in shown, shown)
         press(screen, "esc")
+        screen.type("nemotron")
+        shown = boxed(screen, title)
+        check("pick: a model on which no level changes anything says so under the levels",
+              re.search(r"Effort .*\n +This model does not think: the effort changes nothing on it\.", shown), shown)
+        press(screen, "esc")
+        screen.type("gsq")
+        shown = boxed(screen, title)
+        check("pick: a level that does not work on a model has a cross, and is not the picked one",
+              re.search(r"Effort +✗ low +medium +high +xhigh +\[★ max\] +ultracode", shown), shown)
+        # Round from max over ultracode to that level.
+        press(screen, "tab", 2)
+        shown = boxed(screen, title)
+        check("pick: and picked all the same, the row under it says why not",
+              re.search(r"Effort +\[✗ low\].*\n +low does not work on this model yet", shown), shown)
+        press(screen, "esc")
         screen.type("orn")
         press(screen, "esc")
         # Ultracode together with another model: the guard once took it for an effort the model remembered.
         check("pick: the pointer stays on the model that was found", re.search(r"❯ +ornith-2bit", screen.shown()), screen.shown())
-        press(screen, "tab", 2)
-        check("pick: ultracode is shown for the other model", re.search(r"Effort +★ auto +fast +\[ultracode\]", screen.shown()), screen.shown())
+        # The level picked a moment ago is kept from model to model, so from low it is five steps.
+        press(screen, "tab", 5)
+        check("pick: ultracode is shown for the other model", re.search(rf"Effort +{levels} +★ max +\[ultracode\]", screen.shown()), screen.shown())
         press(screen, "enter")
         check("pick: ultracode picked with another model says that it is on", screen.wait_for("ultracode is on", 10), screen.shown())
         time.sleep(3)
@@ -520,7 +544,7 @@ def pick(folder, env):
         check("pick: /context still opens its list", screen.wait_for("Project check", 10), screen.shown())
         press(screen, "esc")
         command(screen, "/effort")
-        check("pick: /effort still opens its list", screen.wait_for("No thinking first", 10), screen.shown())
+        check("pick: /effort still opens its list", screen.wait_for("The answer starts at once", 10), screen.shown())
     finally:
         screen.stop()
 
@@ -556,7 +580,7 @@ def pick(folder, env):
               left >= 50 and whole[keys].find("↑↓ model") == left and whole[at].find(marks) + len(marks) <= left + 84, whole[at])
         check("pick, large: it starts where the engine's lists start and is short", 12 <= at <= 16 and keys - at <= 30, f"title on row {at}, keys on row {keys}")
         check("pick, large: the choices are right under the list",
-              next(index for index, row in enumerate(rows) if re.search(r"Window +64K", row)) == len(rows) - 4, "\n".join(rows))
+              next(index for index, row in enumerate(rows) if re.search(r"Window +64K", row)) == len(rows) - 6, "\n".join(rows))
     finally:
         screen.stop()
 

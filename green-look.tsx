@@ -799,6 +799,9 @@ function Cable(props: { api: TuiPluginApi; art?: Art; host: any; onModel?: (mode
     api.ui.dialog.open
     api.theme.selected
     chat.state()
+    // A chat that is opened brings the effort of its last message, once its messages are there.
+    const id = props.host.session_id
+    if (id) api.state.session.messages(id).length
     checkSoon()
   })
   onMount(check)

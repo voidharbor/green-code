@@ -12,7 +12,7 @@ import {
 import { contextChoices, contextSummary, defaultModel } from "./context-state.mjs"
 import { lookFor, looks, mascotChoices, shortPath } from "./look-state.mjs"
 import {
-  effortFor, optionCells, optionLines, optionText, parseNotes, pickHints, pickLines, pickMarks, pickModels, placeOf, recommendedEffort, stepIn,
+  effortFor, optionLines, optionText, parseFacts, parseNotes, pickHints, pickLines, pickMarks, pickModels, placeOf, recommendedEffort, stepIn,
   summary, windowFor, windowName, wrapLines,
 } from "./pick-state.mjs"
 
@@ -256,11 +256,15 @@ function openEffort(api: TuiPluginApi, state: State) {
     api.ui.toast({ variant: "info", message: `${clean(picked.name)} has only one effort.` })
     return
   }
+  const facts = effortFacts(picked.modelID)
   api.ui.dialog.replace(() => (
     <api.ui.DialogSelect
       title="Effort"
       current={choices.current}
-      options={choices.values.map((value, at) => ({ title: value, value, description: choices.notes[at] }))}
+      options={choices.values.map((value, at) => ({
+        // A level that does not work on this model says that in the place of what it means.
+        title: value, value, description: facts?.avoid.includes(value) ? facts.effort : choices.notes[at],
+      }))}
       onSelect={(option) => {
         pickEffort(api, state, choices.list, picked.variant, option.value)
         api.ui.dialog.clear()
@@ -269,6 +273,8 @@ function openEffort(api: TuiPluginApi, state: State) {
       }}
     />
   ))
+  // A model on which no level changes anything: said beside the list, which has no line for it.
+  if (facts?.effort && facts.avoid.length === 0) api.ui.toast({ variant: "info", message: facts.effort, duration: onMessageMs })
   // The usual width cuts a long line off, and what ultracode costs is at the end of its line.
   if (choices.values.some((value, at) => `${value} ${choices.notes[at]}`.length > usualLine)) api.ui.dialog.setSize("xlarge")
 }
@@ -297,13 +303,22 @@ function engineStore(): EngineStore | undefined {
     typeof value.model.variant?.set === "function" && typeof value.model.variant.current === "function")
 }
 
-// One plain line per model. The file lies beside this one, where a server could put its own.
+// One plain line per model, and for some a word about their effort. The file lies beside this
+// one, where a server could put its own.
 function readNotes() {
   try {
-    return parseNotes(readFileSync(new URL("./model-notes.json", import.meta.url), "utf8"))
+    const text = readFileSync(new URL("./model-notes.json", import.meta.url), "utf8")
+    return { notes: parseNotes(text), facts: parseFacts(text) as Record<string, { effort: string; avoid: string[] }> }
   } catch {
-    return {}
+    return { notes: {}, facts: {} as Record<string, { effort: string; avoid: string[] }> }
   }
+}
+
+// What the file says about the effort of a model. A window of a model is that model.
+function effortFacts(modelID: string | undefined) {
+  if (!modelID) return
+  const facts = readNotes().facts
+  return facts[modelID] ?? facts[modelID.replace(/-[0-9]{1,4}k$/, "")]
 }
 
 // For the model green-code starts on, the window is also kept for new chats. /context owns that
@@ -339,7 +354,8 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
   }
   const size = useTerminalDimensions()
   const theme = () => api.theme.current
-  const rows = pickModels(api.state.provider, defaultModel(api.state.config, api.state.provider), readNotes())
+  const known = readNotes()
+  const rows = pickModels(api.state.provider, defaultModel(api.state.config, api.state.provider), known.notes, known.facts)
   const inUse = store.model.current()
   const used = placeOf(rows, inUse)
   // With nothing picked the model decides, which the rows call auto.
@@ -354,7 +370,7 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
   const isUsed = (candidate: PickRow | undefined) => Boolean(candidate && used && rows[used.at] === candidate)
   const window = () => row() && windowFor(row(), wantedWindow(), inUse)
   const efforts = () => effortChoices(window()?.variants, undefined, helpersReady)
-  const effort = () => effortFor(efforts(), wantedEffort(), isUsed(row()) ? usedEffort : undefined)
+  const effort = () => effortFor(efforts(), wantedEffort(), isUsed(row()) ? usedEffort : undefined, row()?.avoid)
 
   const hosted = (entry: PickRow | undefined) => Boolean(entry && !local.includes(entry.providerID))
   // What a model is for, or its window when nobody has written that down.
@@ -370,8 +386,10 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
     }))
   const effortsOf = (entry: PickRow | undefined) =>
     effortChoices(entry?.windows.find((item) => item.recommended)?.variants, undefined, helpersReady)
-  const levelsOf = (choices: ReturnType<typeof effortChoices>, picked: string | undefined) =>
-    (choices?.values ?? []).map((value: string) => ({ text: value, on: value === picked, star: value === recommendedEffort(choices) }))
+  const levelsOf = (choices: ReturnType<typeof effortChoices>, picked: string | undefined, entry: PickRow | undefined) =>
+    (choices?.values ?? []).map((value: string) => ({
+      text: value, on: value === picked, star: value === recommendedEffort(choices, entry?.avoid), off: Boolean(entry?.avoid.includes(value)),
+    }))
 
   // A box in the middle of the screen, as wide as the engine's own lists at most. A screen can
   // be very large, and a list that fills all of it is a wall of small letters.
@@ -382,12 +400,12 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
   const optionRoom = () => inner() - 8
   // The most rows each part needs for any model, so the box keeps its size while the pointer moves.
   const windowRows = () => Math.max(1, ...rows.map((entry) => optionLines(windowsOf(entry, undefined), optionRoom()).length))
-  const effortRows = () => Math.max(1, ...rows.map((entry) => optionLines(levelsOf(effortsOf(entry), undefined), optionRoom()).length))
+  const effortRows = () => Math.max(1, ...rows.map((entry) => optionLines(levelsOf(effortsOf(entry), undefined, entry), optionRoom()).length))
   const hints = () => (busy() ? ["one moment…"] : pickHints(query() !== "", !wide()))
-  // Every row that is not the list: the title, the search field, the two rows of choices, the
-  // keys and the empty rows between them. A narrow box adds what the model is for and what each
-  // choice means, on rows of their own.
-  const fixed = () => windowRows() + effortRows() + (wide() ? 8 : 14)
+  // Every row that is not the list: the title, the search field, the two rows of choices with
+  // what the picked one means under each, the keys and the empty rows between them. A narrow box
+  // adds what the model is for.
+  const fixed = () => windowRows() + effortRows() + (wide() ? 10 : 14)
   // The models used last, as the engine's own list of them has it. A model may be drawn twice,
   // among those and in the section of the place it runs at.
   const recent = [...(store.model.recent?.() ?? [])]
@@ -424,7 +442,12 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
   }
   const effortNote = () => {
     const choices = efforts()
-    return choices ? choices.notes[choices.values.indexOf(effort()!)] ?? "" : "this model has one effort"
+    const entry = row()
+    if (!choices) return "this model has one effort"
+    // What is known of this model comes before what the level means anywhere else: that no level
+    // changes anything on it, or that the picked one does not work on it.
+    if (entry?.effortNote && (entry.avoid.length === 0 || entry.avoid.includes(effort()!))) return entry.effortNote
+    return choices.notes[choices.values.indexOf(effort()!)] ?? ""
   }
 
   const use = async () => {
@@ -537,8 +560,7 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
       <text fg={theme().secondary} wrapMode="none"><b>{` ${fit(headProps.text, inner() - 2)}`}</b></text>
     </box>
   )
-  const Choices = (optionProps: { name: string; values: { text: string; on: boolean; star: boolean }[]; rows: number; means: string }) => {
-    const first = () => optionLines(optionProps.values, optionRoom())[0] ?? []
+  const Choices = (optionProps: { name: string; values: { text: string; on: boolean; star: boolean; off?: boolean }[]; rows: number }) => {
     return (
       <box flexDirection="row" height={optionProps.rows} flexShrink={0}>
         <text width={8} flexShrink={0} fg={theme().text} wrapMode="none">{optionProps.name}</text>
@@ -559,10 +581,6 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
             </For>
           </Show>
         </box>
-        {/* What the picked choice means, beside the choices where there is room. */}
-        <Show when={wide()}>
-          <text fg={theme().textMuted} wrapMode="none">{` ${fit(optionProps.means, optionRoom() - Math.max(3, optionCells(first())) - 1)}`}</text>
-        </Show>
       </box>
     )
   }
@@ -617,10 +635,11 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
         <Lines text={row() ? [where(row()!), about(row()!)].filter(Boolean).join(" · ") : ""} rows={2} indent={0} />
         <box height={1} flexShrink={0} />
       </Show>
-      <Choices name="Window" values={windowsOf(row(), window())} rows={windowRows()} means={windowNote()} />
-      <Show when={!wide()}><Lines text={windowNote()} rows={1} indent={8} /></Show>
-      <Choices name="Effort" values={levelsOf(efforts(), effort())} rows={effortRows()} means={effortNote()} />
-      <Show when={!wide()}><Lines text={effortNote()} rows={1} indent={8} /></Show>
+      {/* What the picked choice means has a row of its own: six levels leave no room beside them. */}
+      <Choices name="Window" values={windowsOf(row(), window())} rows={windowRows()} />
+      <Lines text={windowNote()} rows={1} indent={8} />
+      <Choices name="Effort" values={levelsOf(efforts(), effort(), row())} rows={effortRows()} />
+      <Lines text={effortNote()} rows={1} indent={8} />
       <box height={1} flexShrink={0} />
       <Index each={problem() ? [problem()] : hints()}>
         {(line) => (

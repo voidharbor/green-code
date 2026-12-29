@@ -177,7 +177,7 @@ The setting applies to every way of starting green-code. A program that starts `
 
 - The list starts with **Recent**: the models you used last, newest first, each with the place it runs at. Below it every place where models run has a section of its own, under a line that says what the place is: green-code's own first (`Deep Thought · on your sign-in server, free`, or `Local Ollama · on this computer, free` on the machine that runs the models), then any other (`Venice AI · paid, the chat is sent there`). A chat with a model of the server leaves your computer too: it goes to the server you signed in to. Each of green-code's own models has one line on what it is for. A paid place with more than five models is one line with their count until you type: a service can offer a hundred, and they would bury the few you use. One that you used is still under **Recent**. `★` marks the model green-code starts on, `●` the model in use.
 - **Window** shows the windows that model is offered in. The model's own window has the star.
-- **Effort** shows how much the model thinks first. `auto` has the star for every model: no effort was ever measured for one model against another, so the advice is to let the model decide.
+- **Effort** shows how much the model thinks first. `max` has the star for every model: it is the default, the model decides how long to think, and every test was run with it. A level that does not work on the model under the pointer has a `✗`, and the row under the levels says what is known about that model's effort.
 
 Up and down move through the models, and the two rows below follow. They show what is recommended for the model under the pointer, or what is in use when it is the model in use. Left and right change the window, Tab changes the effort, and typing narrows the sections; the recent ones are left out then, so a model is found once. Typing the name of a place lists all of its models. Enter takes all three at once. Esc leaves everything as it was. With a model of another place under the pointer, the Window row says that the chat is sent there and paid there.
 
@@ -299,7 +299,7 @@ The guard cannot make a job succeed. It turns a run that would go on for an hour
 | `max` | The model decides how long to think, which is about as long as with `xhigh`. This is the default, also when you pick nothing, and every test was run with it. |
 | `ultracode` | Thinks like `max` and may also ask Claude for advice. It is only there when you are signed in to a server and Claude Code is installed, see "ultracode" below. |
 
-This was measured on the real model, with three runs for each level.
+This was measured on the default model, `qwen4-2bit`, with three runs for each level. Two models differ, and the screen says so where you pick: `nemotron-bolt` does not think at any level, and on `qwen4-3bit-gsq` the level `low` does not work yet.
 
 `green-code run --variant low "..."` does the same for a single request. `fast` and `auto` are old names that still work on the command line: `--variant fast` means `low`, and `--variant auto` means `max`.
 
@@ -311,7 +311,7 @@ It is not the ultracode of Claude Code, where many agents work on one task at th
 
 **Who can use it.** A person at the keyboard: in the full screen with `/effort`, Ctrl+T or the Effort row of `/config`, or by typing `green-code run --variant ultracode "..."` in a terminal. When another agent, a program or green-code's own model starts such a run, it works without help and says so in one sentence on the error output. `serve`, `attach` and `run --attach` never have it. The full screen offers it only when it is started plain, or with the options that pick a folder, a chat, a model or an agent. Started any other way, for example with `--prompt`, the option is not there. If `ultracode` was the effort last used, one line says that it is not available in this start.
 
-**What it needs.** It is only there when you are signed in to a server. On the machine that runs the models itself it is off in this version. Claude Code has to be installed on your computer. green-code does not check how it is signed in: if it is signed out, every question fails, and if its account is billed per use, the questions are billed. Without a server sign-in or without Claude Code, `/effort` and `/config` leave the option out, and Ctrl+T goes on to `auto`.
+**What it needs.** It is only there when you are signed in to a server. On the machine that runs the models itself it is off in this version. Claude Code has to be installed on your computer. green-code does not check how it is signed in: if it is signed out, every question fails, and if its account is billed per use, the questions are billed. Without a server sign-in or without Claude Code, `/effort` and `/config` leave the option out, and Ctrl+T goes on to `max`.
 
 **What leaves the computer.** The question and the files it names go to Anthropic and use up your plan. The model writes the question from everything it has read in the chat, so it can hold text from other files, and from your Claude memory notes if you imported them. Nothing filters it. The files have to be inside the folder you started in. Files that git ignores and files with names like `.env` or `*.key` are refused, and all files of one question together can have 60,000 characters. A secret inside an ordinary file can still be sent.
 
@@ -321,7 +321,7 @@ It is not the ultracode of Claude Code, where many agents work on one task at th
 
 **With auto-approve off.** The full screen asks you before a question goes out. The question and the names of its files stand in the chat above the box. If you choose "Allow always", it does not ask again until you close green-code. `green-code run` has no screen to ask on, so with auto-approve off it works without help and says so.
 
-**When it is on.** A message says so when you switch it on, and the name stays next to the model. It stays on for the new chats you begin after that. The effort goes back to `auto` when green-code starts, when you open an old chat that used it, and when you switch from a model where it is off to one that had it, even if you picked it there a moment ago.
+**When it is on.** A message says so when you switch it on, and the name stays next to the model. It stays on for the new chats you begin after that. The effort goes back to `max` when green-code starts, when you open an old chat that used it, and when you switch from a model where it is off to one that had it, even if you picked it there a moment ago.
 
 Every call adds a line to `~/.config/green-code/helpers.log`: the time, who was asked, how it ended, the seconds, how many characters went out and came back, and the names of the files. The question itself is not in it, and only your own account can read the file.
 
