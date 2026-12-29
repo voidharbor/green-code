@@ -27,6 +27,7 @@ import termios
 import threading
 import time
 import urllib.request
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -1017,41 +1018,90 @@ def full_screen(box):
 
 def effort_levels(box):
     """The efforts as a person sees and picks them, and what becomes of the names from before."""
-    path = box.folder / "tui.json"
-    path.write_text(json.dumps({"plugin": [str(REPO / name) for name in ("green-look.tsx", "green-config.tsx")]}))
-    shown_in = {"OPENCODE_TUI_CONFIG": str(path), "GREEN_CODE_NO_TITLE": "1"}
+    screens = box.folder / "tui.json"
+    screens.write_text(json.dumps({"plugin": [str(REPO / name) for name in ("green-look.tsx", "green-config.tsx")]}))
     renamed = "fast is now called low."
     kept = box.folder / "state/opencode/model.json"
 
-    def box_row(screen):
-        """What the row of the typing box says after the name of the agent."""
-        return screen.row_with(" Stub")
-
+    @contextmanager
     def on_screen(name, *words, **settings):
-        screen = Screen(box, *words, **shown_in, **settings)
-        check(f"{name}: the screen is there", screen.wait_for("commands"), screen.shown())
-        time.sleep(2)
-        return screen
+        screen = Screen(box, *words, OPENCODE_TUI_CONFIG=str(screens), **settings)
+        try:
+            check(f"{name}: the screen is there", screen.wait_for("ctrl+p commands"), screen.shown())
+            yield screen
+        finally:
+            screen.close()
+            screen.stop()
 
-    def picked(screen):
-        """The value of the Effort row in the settings menu, which is closed again."""
+    def in_box(screen, effort):
+        """Whether the row under the typing box names this effort, or none."""
+        row = screen.row_with("Build")
+        return re.search(rf"Build · {effort} +Stub" if effort else r"Build +Stub", row) is not None
+
+    def in_menu(screen):
+        """What the Effort row of the settings menu says. The menu is closed again."""
         screen.command("/config")
         screen.keys(*"effort")
-        row = screen.row_with("❯")
+        row = screen.row_with("❯").split()
         screen.keys("\x1b")
         screen.keys("\x1b")
-        return row.split()[-1] if "Effort" in row else row
+        return row[-1] if "Effort" in row else row
 
-    screen = on_screen("nothing remembered", remembered=None)
-    try:
-        print(screen.shown())
+    with on_screen("nothing remembered", remembered=None) as screen:
         screen.command("/effort")
         shown = screen.shown()
-        print(shown)
-        print(picked(screen))
-    finally:
-        screen.close()
-        screen.stop()
+        lines = [line.strip().removeprefix("● ") for line in shown.splitlines()]
+        at = next((index for index, line in enumerate(lines) if line.startswith("low ")), 0)
+        check("/effort lists the six levels in order", [line.split(" ")[0] for line in lines[at:at + 7]] == [*LEVELS, ""], shown)
+        check("each with its note, the longest ones to their end", all(" " in line for line in lines[at:at + 6])
+              and lines[at + 4].endswith("The default.") and lines[at + 5].endswith("uses your plan."), shown)
+        check("nothing picked is shown as max", "● max " in shown, shown)
+        screen.keys("\x1b")
+        check("in the settings menu too", in_menu(screen) == "max", screen.shown())
+        check("and nothing is said about an old name", renamed not in screen.shown() and in_box(screen, None), screen.shown())
+        screen.command("/effort")
+        screen.keys(*"xhigh", "\r")
+        check("a level picked in the list is the one of the box", in_box(screen, "xhigh") and "Effort: xhigh" in screen.shown(), screen.shown())
+        check("and of the settings menu", in_menu(screen) == "xhigh", screen.shown())
+
+    with on_screen("fast remembered", remembered="fast") as screen:
+        check("a remembered fast is now low, and the person is told", screen.wait_for(renamed, 10) and in_box(screen, "low"), screen.shown())
+        check("the program remembers the new name", json.loads(kept.read_text())["variant"] == {"ollama/stub": "low"}, kept.read_text())
+        check("the message goes away", screen.gone_within(renamed, 20), screen.shown())
+        # Through all levels and on to nothing picked, which is now the person's own pick.
+        screen.keys(*["\x14"] * len(LEVELS))
+        check("nothing picked later on stays, without another message",
+              in_box(screen, None) and in_menu(screen) == "max" and renamed not in screen.shown(), screen.shown())
+
+    with on_screen("low remembered", remembered="low") as screen:
+        time.sleep(3)
+        check("the new name stays without a message", in_box(screen, "low") and renamed not in screen.shown(), screen.shown())
+    with on_screen("auto remembered", remembered="auto") as screen:
+        time.sleep(3)
+        check("a remembered auto is nothing picked, without a message", in_box(screen, None) and renamed not in screen.shown(), screen.shown())
+        check("and shown as max", in_menu(screen) == "max", screen.shown())
+
+    # Opening a chat puts the effort of its last message in the place of the remembered one.
+    box.variants = OLD_LEVELS
+    box.run("Say hello", variant="fast", plugin=None)
+    box.variants = LEVELS
+    for remembered in ("fast", "medium"):
+        with on_screen(f"an old chat with fast, {remembered} remembered", "--continue", remembered=remembered) as screen:
+            opened = screen.wait_for("STUB DONE", 20)
+            time.sleep(3)
+            check("the chat goes on with low, and the person is told", opened and in_box(screen, "low") and renamed in screen.shown(), screen.shown())
+
+    # Without a helper ultracode cannot stay, and the message names what the settings menu shows then.
+    for name, variants, shown_as in (("the levels", LEVELS, "max"), ("an old config", OLD_LEVELS, "auto")):
+        box.variants = variants
+        with on_screen(f"{name}, ultracode remembered and no helper", permission="no-helpers") as screen:
+            said = f"ultracode is not available in this start. The effort is {shown_as}."
+            check(f"the effort goes back to {shown_as}, and the message says so", screen.wait_for(said, 10), screen.shown())
+            check("as the settings menu does", in_menu(screen) == shown_as, screen.shown())
+    with on_screen("an old config, fast remembered", remembered="fast") as screen:
+        time.sleep(3)
+        check("fast stays fast while the model has it", in_box(screen, "fast") and renamed not in screen.shown(), screen.shown())
+    box.variants = LEVELS
 
 
 def engine_version():
