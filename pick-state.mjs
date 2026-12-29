@@ -126,8 +126,10 @@ export const placeWords = (providerID) => ownPlaces[providerID] ?? "paid, the ch
 // models run, under a line that says what that place is. green-code's own places come first.
 // Every model of every place is in it, a paid service's hundred too: the screen shows a part of
 // the list at a time and moves through it, so the length of the list is not the screen's size.
+// A paid service names its models in no order a person could follow, so there they go by name.
 // `recent` is the engine's own list of the models used last, newest first. What is typed
 // narrows the sections and leaves the recent ones out, so a model is found once.
+const byName = (a, b) => a.name.localeCompare(b.name, "en", { numeric: true, sensitivity: "base" })
 export function pickLines(rows, recent = [], query = "", gaps = false) {
   const lines = []
   // With `gaps` an empty line stands before every section but the first.
@@ -152,6 +154,7 @@ export function pickLines(rows, recent = [], query = "", gaps = false) {
   const places = [...new Set(found.map((row) => row.providerID))].sort((a, b) => Number(own(b)) - Number(own(a)))
   for (const id of places) {
     const section = found.filter((row) => row.providerID === id)
+    if (!own(id)) section.sort(byName)
     head(`${section[0].provider} · ${placeWords(id)}`)
     for (const row of section) lines.push({ row, recent: false })
   }

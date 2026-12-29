@@ -306,6 +306,14 @@ test("no more than five recent models are shown, and none makes no section", () 
   assert.equal(drawn(pickLines(many, undefined))[0], "P · on this computer, free")
 })
 
+test("a paid place goes by name, green-code's own keeps the order it was given", () => {
+  const mixed = Object.fromEntries(["Qwen 10", "aion", "Qwen 9", "GLM 5.2"].map((name) => [name, model(name, 131072, undefined)]))
+  const listed = pickModels([{ id: "paid", name: "Paid", models: mixed }, { id: "ollama", name: "Here", models: mixed }], "", {})
+  const names = (id) => pickLines(listed).filter((line) => line.row?.providerID === id).map((line) => line.row.name)
+  assert.deepEqual(names("paid"), ["aion", "GLM 5.2", "Qwen 9", "Qwen 10"])
+  assert.deepEqual(names("ollama"), ["Qwen 10", "aion", "Qwen 9", "GLM 5.2"])
+})
+
 test("typing narrows the sections and leaves the recent ones out, so a model is found once", () => {
   const recent = [{ providerID: "paid", modelID: "far" }]
   assert.deepEqual(drawn(pickLines(placed, recent, "far")), ["Paid · paid, the chat is sent there", "paid/far"])
