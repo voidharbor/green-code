@@ -53,10 +53,19 @@
             "output": 32000
           },
           "variants": {
-            "auto": {},
-            "fast": {
+            "low": {
               "reasoningEffort": "none"
             },
+            "medium": {
+              "reasoningEffort": "minimal"
+            },
+            "high": {
+              "reasoningEffort": "low"
+            },
+            "xhigh": {
+              "reasoningEffort": "high"
+            },
+            "max": {},
             "ultracode": {}
           }
         },
@@ -72,10 +81,19 @@
             "output": 32000
           },
           "variants": {
-            "auto": {},
-            "fast": {
+            "low": {
               "reasoningEffort": "none"
             },
+            "medium": {
+              "reasoningEffort": "minimal"
+            },
+            "high": {
+              "reasoningEffort": "low"
+            },
+            "xhigh": {
+              "reasoningEffort": "high"
+            },
+            "max": {},
             "ultracode": {}
           }
         },
@@ -90,10 +108,19 @@
             "output": 32000
           },
           "variants": {
-            "auto": {},
-            "fast": {
+            "low": {
               "reasoningEffort": "none"
             },
+            "medium": {
+              "reasoningEffort": "minimal"
+            },
+            "high": {
+              "reasoningEffort": "low"
+            },
+            "xhigh": {
+              "reasoningEffort": "high"
+            },
+            "max": {},
             "ultracode": {}
           }
         },
@@ -108,10 +135,19 @@
             "output": 32000
           },
           "variants": {
-            "auto": {},
-            "fast": {
+            "low": {
               "reasoningEffort": "none"
             },
+            "medium": {
+              "reasoningEffort": "minimal"
+            },
+            "high": {
+              "reasoningEffort": "low"
+            },
+            "xhigh": {
+              "reasoningEffort": "high"
+            },
+            "max": {},
             "ultracode": {}
           }
         },
@@ -126,10 +162,19 @@
             "output": 32000
           },
           "variants": {
-            "auto": {},
-            "fast": {
+            "low": {
               "reasoningEffort": "none"
             },
+            "medium": {
+              "reasoningEffort": "minimal"
+            },
+            "high": {
+              "reasoningEffort": "low"
+            },
+            "xhigh": {
+              "reasoningEffort": "high"
+            },
+            "max": {},
             "ultracode": {}
           }
         },
@@ -144,10 +189,19 @@
             "output": 32000
           },
           "variants": {
-            "auto": {},
-            "fast": {
+            "low": {
               "reasoningEffort": "none"
             },
+            "medium": {
+              "reasoningEffort": "minimal"
+            },
+            "high": {
+              "reasoningEffort": "low"
+            },
+            "xhigh": {
+              "reasoningEffort": "high"
+            },
+            "max": {},
             "ultracode": {}
           }
         }

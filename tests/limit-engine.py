@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What the real engine does with the limits in opencode.json.
+"""What the real engine does with the limits and the efforts in opencode.json.
 
 A stand-in model server answers from a script, so nothing leaves the computer.
 Needs OpenCode 1.18.34, and skips itself with exit 0 without it.
@@ -107,13 +107,16 @@ def main():
             "OPENCODE_CONFIG": str(folder / "opencode.json"), "OPENCODE_CONFIG_DIR": str(folder / "kit"),
         }
 
-        def run(limit, script, as_run=True, window_of=None):
+        def run(limit, script, as_run=True, window_of=None, efforts=None, effort=None, named="stub"):
             """The chat requests, the summary requests, how each step ended, and the finished run.
 
             With window_of, the model is an entry of green-code's own for a window of that model,
             and the start names it the way the launcher does for a window a person picked.
+            With efforts, the model is called `named` and has them, and the run asks for `effort`.
             """
             models = {"stub": {"name": "Stub", "tool_call": True, "limit": limit}}
+            if efforts:
+                models[named] = {"name": "Stub", "tool_call": True, "reasoning": True, "limit": limit, "variants": efforts}
             started = dict(env)
             if window_of:
                 models = {window_of: {"name": "Stub", "tool_call": True, "limit": {**limit, "context": 1, "input": 1}},
@@ -122,7 +125,8 @@ def main():
             (folder / "opencode.json").write_text(json.dumps({
                 "$schema": "https://opencode.ai/config.json", "compaction": ours["compaction"],
                 "plugin": [str(REPO / "local-sampling.mjs")],
-                "enabled_providers": ["ollama"], "model": f"ollama/{window_of or 'stub'}", "small_model": "ollama/stub",
+                "enabled_providers": ["ollama"], "model": f"ollama/{window_of or (named if efforts else 'stub')}",
+                "small_model": "ollama/stub",
                 "provider": {"ollama": {"name": "Own", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": model.address},
                                         "models": models}},
             }))
@@ -130,7 +134,8 @@ def main():
             model.script = list(script)
             # The launcher hands the engine its own process number in this way, with exec.
             start = 'export GREEN_CODE_RUN=$$; exec "$@"' if as_run else 'export GREEN_CODE_RUN=1; exec "$@"'
-            done = subprocess.run(["sh", "-c", start, "sh", "opencode", "run", "--auto", "--format", "json", "say hello"],
+            words = ["--variant", effort] if effort else []
+            done = subprocess.run(["sh", "-c", start, "sh", "opencode", "run", "--auto", "--format", "json", *words, "say hello"],
                                   cwd=folder / "project", env=started, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=180)
             chats = [body for body in model.requests if body.get("tools")]
             summaries = [body for body in model.requests if "Here is the conversation so far" in json.dumps(body["messages"][-1])]
@@ -170,8 +175,32 @@ def main():
             check(f"{name}: at {edge} it is shortened, by its own window and not the model's", len(summaries) == 1,
                   f"{ends} {len(summaries)} {done.stderr[-600:]}")
 
-        # Nothing here stops this. It is why the answer limit must be far above what an answer needs.
+        # The efforts. Each name makes the engine send one value that the model server takes, or
+        # nothing, which lets the model decide. The engine gives a model efforts of its own by its
+        # name, and none to one called qwen: ours must count for both kinds.
         limit = next(iter(limits.values()))
+        efforts = next(iter(entries.values()))["variants"]
+        check("every model of the machine has the same efforts", all(entry["variants"] == efforts for entry in entries.values()),
+              {name: entry["variants"] for name, entry in entries.items() if entry["variants"] != efforts})
+
+        def sent_with(effort, named):
+            chats, summaries, ends, done = run(limit, [("stop", 100, 5)], efforts=efforts, effort=effort, named=named)
+            return [body.get("reasoning_effort") for body in chats], f"{ends} {done.returncode} {done.stderr[-400:]}"
+
+        for named in ("stub", "qwen-stub"):
+            for effort, options in efforts.items():
+                sent, detail = sent_with(effort, named)
+                value = options.get("reasoningEffort")
+                check(f"{named}, effort {effort}: the server is sent {value or 'nothing'}", sent == [value], f"{sent} {detail}")
+            sent, detail = sent_with(None, named)
+            check(f"{named}, no effort picked: the server is sent nothing, as it always was", sent == [None], f"{sent} {detail}")
+        # Why the launcher turns the old names into the new ones: the engine takes a name it
+        # does not know without a word, and the model would think where the caller asked for none.
+        for old in ("fast", "auto"):
+            sent, detail = sent_with(old, "qwen-stub")
+            check(f"the engine does not know the old name {old}, and sends nothing for it", sent == [None], f"{sent} {detail}")
+
+        # Nothing here stops this. It is why the answer limit must be far above what an answer needs.
         chats, summaries, ends, done = run(limit, [("length", 100, limit["output"])])
         check("an answer cut at the limit ends the run as if it were finished", ends == ["length"] and done.returncode == 0,
               f"{ends} {done.returncode} {done.stderr[-600:]}")

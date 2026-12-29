@@ -225,7 +225,8 @@ class Box:
                 "models": {"stub": {
                     "name": "Stub", "tool_call": True, "reasoning": True, "temperature": True,
                     "limit": {"context": 65536, "output": 8192},
-                    "variants": {"auto": {}, "fast": {"reasoningEffort": "none"}, "ultracode": {}},
+                    "variants": {"low": {"reasoningEffort": "none"}, "medium": {"reasoningEffort": "minimal"},
+                                 "high": {"reasoningEffort": "low"}, "xhigh": {"reasoningEffort": "high"}, "max": {}, "ultracode": {}},
                 }},
             }},
         }))
@@ -333,8 +334,8 @@ def offers(box, words):
     # Once more, to know that two plain runs are the same at all.
     box.run(prompt, variant=None, plugin=None)
     check("two runs without the plugin send the same", sorted(raw for raw, _ in box.model.requests) == plain)
-    box.run(prompt, variant="fast", plugin=None)
-    fast = sorted(raw for raw, _ in box.model.requests)
+    box.run(prompt, variant="low", plugin=None)
+    low = sorted(raw for raw, _ in box.model.requests)
 
     # As the launcher would never name it, but this one would start if the folder of the project counted.
     (box.project / "tools").mkdir()
@@ -357,8 +358,8 @@ def offers(box, words):
         ("the mark of an engine above", "below", "ultracode", plain),
         ("no helper ready", "no-helpers", "ultracode", plain),
         ("permission and no effort", "own", None, plain),
-        ("permission and effort auto", "own", "auto", plain),
-        ("permission and effort fast", "own", "fast", fast),
+        ("permission and effort max", "own", "max", plain),
+        ("permission and effort low", "own", "low", low),
     ):
         main = box.run(prompt, variant=variant, permission=permission)
         check(f"{name}: no tool in the request", main and not any(TOOL in tools(body) for body in main), box.output)
@@ -481,7 +482,7 @@ def reminder(box):
     main = box.run("PLAN-FAILS")
     check("the 2nd and the 5th failure of a command bring the reminder to ask, the others do not",
           bool(words) and told(main) == [False, True, False, False, True], results(main[-1]))
-    main = box.run("PLAN-FAILS", variant="auto")
+    main = box.run("PLAN-FAILS", variant="max")
     check("without ultracode no failed command brings it", told(main) == [False] * 5, results(main[-1]))
     # A model that is stuck looks around between two runs of its check.
     box.model.plans = {"PLAN-BETWEEN": [[fail()], [passes], [fail("exit 4")], [fail()]]}
@@ -853,8 +854,8 @@ def one_screen(box, words):
         check("then ultracode: the tool is there and works", TOOL in tools(main[0]) and len(box.calls()) == 1, results(main[-1]))
         main = served.say(chat, "ASK", "ultracode")
         check("the next message is a new task: the same question is asked again", len(box.calls()) == 2, len(box.calls()))
-        main = served.say(chat, "ASK", "fast")
-        check("then fast: no tool and no instruction",
+        main = served.say(chat, "ASK", "low")
+        check("then low: no tool and no instruction",
               TOOL not in tools(main[0]) and words not in "".join(system(main[0])) and len(box.calls()) == 2)
         main = served.say(chat, "ASK")
         check("then no effort: no tool", TOOL not in tools(main[0]) and len(box.calls()) == 2)

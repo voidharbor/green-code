@@ -93,9 +93,11 @@ lists Changed, Verified, Not done and Next. Unless project-check is off, it
 runs green-code check on its change first and lists the result under Verified.
 
 Inside green-code, /chrome turns the browser tools on and off, and /mcps does
-the same for every other MCP server. /effort or Ctrl+T switches the effort: fast
-answers without thinking first, auto lets the model decide. Auto is what you get
-when you pick nothing.
+the same for every other MCP server. /effort or Ctrl+T switches the effort, which
+is how much the model thinks before it answers: low, medium, high, xhigh or max.
+Low answers without thinking first. Max lets the model decide, and is what you
+get when you pick nothing. For one run: --variant low.
+The old names fast and auto still work and mean low and max.
 
 Everything else is passed straight to the engine underneath: run, --format json, -c,
 --session and --attach work as usual. Those engine commands take --help, for example:
@@ -231,7 +233,7 @@ make_config() {
     local small=65536 usual=131072 served=0 window number
     local listed=() contexts=()
     # shellcheck disable=SC2016
-    local form='"%s": {%s"name": "%s", "tool_call": true, "reasoning": true, "temperature": true, "limit": {"context": %s, "input": %s, "output": %s}, "variants": {"auto": {}, "fast": {"reasoningEffort": "none"}, "ultracode": {}}}'
+    local form='"%s": {%s"name": "%s", "tool_call": true, "reasoning": true, "temperature": true, "limit": {"context": %s, "input": %s, "output": %s}, "variants": {"low": {"reasoningEffort": "none"}, "medium": {"reasoningEffort": "minimal"}, "high": {"reasoningEffort": "low"}, "xhigh": {"reasoningEffort": "high"}, "max": {}, "ultracode": {}}}'
     # 50 lines of the longest names and numbers fit in 4096 bytes. The byte check is
     # needed because A-Z can match accented letters, and because read drops zero bytes.
     [[ $(wc -c < "$work/reply") -le 4096 ]] || return 1
@@ -827,6 +829,11 @@ launch() {
                 --) task=begun ;;
                 --variant=ultracode) [[ -n $task ]] || ultra=asked ;;
                 ultracode) [[ -n $task || $before != --variant ]] || ultra=asked ;;
+                # What low and max were called before. Programs still say these names.
+                --variant=fast) [[ -n $task ]] || word=--variant=low ;;
+                --variant=auto) [[ -n $task ]] || word=--variant=max ;;
+                fast) [[ -n $task || $before != --variant ]] || word=low ;;
+                auto) [[ -n $task || $before != --variant ]] || word=max ;;
                 # A run on another server has no helpers: the tool would live over there.
                 # Nor has one with a port that other programs could send messages to.
                 --attach | --attach=*) shut=yes elsewhere=yes ;;

@@ -91,7 +91,7 @@ def entry(name, context, served=None):
     made = {"id": served} if served else {}
     made.update({"name": name, "tool_call": True, "reasoning": True, "temperature": True,
                  "limit": {"context": context, "input": context, "output": 32000},
-                 "variants": {"auto": {}, "fast": {"reasoningEffort": "none"}, "ultracode": {}}})
+                 "variants": {"low": {"reasoningEffort": "none"}, "medium": {"reasoningEffort": "minimal"}, "high": {"reasoningEffort": "low"}, "xhigh": {"reasoningEffort": "high"}, "max": {}, "ultracode": {}}})
     return made
 windows = dict(zip(models[::2], map(int, models[1::2])))
 entries = {name: entry(name, context) for name, context in windows.items()}
@@ -211,6 +211,8 @@ for word in help -h --help; do
 green-code run --help' "$out"
     lacks "$word: does not name OpenCode" 'OpenCode' "$out"
     has "$word: effort" '/effort or Ctrl+T switches the effort' "$out"
+    has "$word: the efforts by name" 'low, medium, high, xhigh or max' "$out"
+    has "$word: the old names of the efforts" 'The old names fast and auto still work' "$out"
     has "$word: for agents" 'green-code run --format json "TASK"' "$out"
     has "$word: project check" 'green-code check ["TASK"]       check a change against the project' "$out"
     has "$word: project check for agents" 'green-code check --json ["TASK"]       check the change and report coverage as JSON' "$out"
@@ -1645,9 +1647,11 @@ assert config["mcp"]["chrome"] == {"type": "local", "command": ["{env:GREEN_CODE
                                    "enabled": False, "timeout": 120000}, config["mcp"]
 assert "./chrome-toggle.mjs" in tui["plugin"], tui
 for name, model in config["provider"]["ollama"]["models"].items():
-    assert model["variants"] == {"auto": {}, "fast": {"reasoningEffort": "none"}, "ultracode": {}}, name
+    assert model["variants"] == {"low": {"reasoningEffort": "none"}, "medium": {"reasoningEffort": "minimal"}, "high": {"reasoningEffort": "low"}, "xhigh": {"reasoningEffort": "high"}, "max": {}, "ultracode": {}}, name
+    # The engine steps through them in this order, and it is the order of the list.
+    assert list(model["variants"]) == ["low", "medium", "high", "xhigh", "max", "ultracode"], name
 PYTHON
-same 'the local config holds the browser tools, switched off, and both efforts' 0 "$?"
+same 'the local config holds the browser tools, switched off, and every effort in its order' 0 "$?"
 python3 - "$repo" "$(config one one 65536)" <<'PYTHON'
 import json, sys
 local = json.load(open(sys.argv[1] + "/opencode.json"))
@@ -2024,6 +2028,17 @@ same 'a run that does not ask gets none' "$none" "$(ultra_seen)"
 lacks 'a run that does not ask is told nothing' 'ultracode' "$out"
 person -- run --variant fast hello ultracode
 same 'the word alone, as part of the task, is not asking' "$none" "$(ultra_seen)"
+same 'fast, the old name, is low for the engine' 'args: [run] [--auto] [--variant] [low] [hello] [ultracode]' "$(recorded | head -n 1)"
+person -- run --variant=auto hello
+same 'auto, the old name, is max, with an equals sign too' 'args: [run] [--auto] [--variant=max] [hello]' "$(recorded | head -n 1)"
+person -- run --variant auto hello
+same 'and without one' 'args: [run] [--auto] [--variant] [max] [hello]' "$(recorded | head -n 1)"
+person -- run --variant=fast hello
+same 'fast with an equals sign' 'args: [run] [--auto] [--variant=low] [hello]' "$(recorded | head -n 1)"
+person -- run --variant xhigh hello fast auto
+same 'a new name and the words of the task stay as they are' 'args: [run] [--auto] [--variant] [xhigh] [hello] [fast] [auto]' "$(recorded | head -n 1)"
+person -- run -- --variant fast --variant=auto hello
+same 'after a bare --, an old name is part of the task' 'args: [run] [--auto] [--] [--variant] [fast] [--variant=auto] [hello]' "$(recorded | head -n 1)"
 person -- run --variant ultracode --attach http://127.0.0.1:4096 hello
 same 'a run on another server gets none' "$none" "$(ultra_seen)"
 has 'a run on another server is told' "$unavailable" "$out"
