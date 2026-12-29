@@ -390,6 +390,11 @@ def pick(folder, env):
     def entry(name, context, **more):
         return {"name": name, "tool_call": True, "limit": {"context": context, "output": 8192}, **more}
 
+    # One name is longer than its column: a paid service has names that differ only at the end.
+    crowd = {f"crowd-{number}": entry(f"crowd-{number}", 131072) for number in range(1, 41)}
+    long_name = "crowd-38 with a name longer than the column"
+    crowd["crowd-38"]["name"] = long_name
+
     # Named like green-code's own provider, or every pick would bring the word about a hosted model.
     (folder / "opencode-pick.json").write_text(json.dumps({
         "$schema": "https://opencode.ai/config.json", "enabled_providers": ["deepthought", "elsewhere", "crowd"], "model": "deepthought/qwen4-2bit",
@@ -411,7 +416,7 @@ def pick(folder, env):
         }, "crowd": {
             # A service with a long list, of the kind that once filled a whole screen.
             "name": "Crowd", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": address, "apiKey": "none"},
-            "models": {f"crowd-{number}": entry(f"crowd-{number}", 131072) for number in range(1, 41)},
+            "models": crowd,
         }},
     }))
     (folder / "tui-pick.json").write_text(json.dumps({
@@ -455,6 +460,7 @@ def pick(folder, env):
         shown = boxed(screen, title)
         check("pick: the end key goes to the last model, and the list moves with the pointer",
               re.search(r"❯ +crowd-40 +128K window", shown) and re.search(r"↑ \d+ more", shown) and not re.search(r"↓ \d+ more", shown), shown)
+        check("pick: a long name is whole when its row has the room", re.search(long_name + r" +128K window", shown), shown)
         check("pick: and the choices have not moved away", re.search(r"crowd-40 .*\n\n *Window +\[★ 128K\]", shown), shown)
         press(screen, "home")
         shown = boxed(screen, title)

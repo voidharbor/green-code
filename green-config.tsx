@@ -543,14 +543,17 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
     const ink = (plain: string) => (lit() ? theme().background : plain)
     const said = () => (rowProps.line.recent ? where(entry()) : about(entry()))
     const starred = () => entry().recommended && !rowProps.line.recent
+    // A name longer than the column is shown whole when what is said beside it leaves the room:
+    // a paid service has models whose names differ only in the last word.
+    const nameRoom = () => Math.max(nameWidth(), Math.min([...entry().name].length + 2, inner() - 6 - [...said()].length))
     return (
       <box flexDirection="row" height={1} flexShrink={0} backgroundColor={lit() ? theme().primary : theme().backgroundPanel}>
         <text width={2} flexShrink={0} fg={ink(theme().textMuted)}>{lit() ? "❯ " : "  "}</text>
         <text width={2} flexShrink={0} fg={ink(theme().primary)}>{isUsed(entry()) ? "● " : "  "}</text>
-        <text width={nameWidth()} flexShrink={0} fg={ink(theme().text)} wrapMode="none">{fit(entry().name, nameWidth() - 2)}</text>
+        <text width={nameRoom()} flexShrink={0} fg={ink(theme().text)} wrapMode="none">{fit(entry().name, nameRoom() - 2)}</text>
         <text width={2} flexShrink={0} fg={ink(theme().secondary)}>{starred() ? "★ " : "  "}</text>
         <Show when={wide()}>
-          <text fg={ink(theme().textMuted)} wrapMode="none">{fit(said(), inner() - 6 - nameWidth())}</text>
+          <text fg={ink(theme().textMuted)} wrapMode="none">{fit(said(), inner() - 6 - nameRoom())}</text>
         </Show>
       </box>
     )
