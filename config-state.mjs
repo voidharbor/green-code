@@ -115,7 +115,13 @@ export function hintRow(pieces, max) {
   return fit(shown.join(" · "), max)
 }
 
+// The names auto and fast are from before there were five levels. A config may still have them.
 const effortNotes = {
+  low: "No thinking first, the answer starts at once",
+  medium: "A short think first",
+  high: "A longer think",
+  xhigh: "Longer still",
+  max: "No limit: the model decides how long to think. The default.",
   auto: "The model decides how long to think",
   fast: "No thinking first, the answer starts at once",
   default: "The model's own setting",
@@ -124,20 +130,27 @@ const effortNotes = {
 
 export const helperEffort = "ultracode"
 
+// Another provider's model can have the same names, with what that provider means by them. Its
+// "max" is something to ask for, while the one of green-code's own models sends nothing.
+const levels = ["low", "medium", "high", "xhigh", "max"]
+const hasLevels = (variants) => Boolean(variants?.max) && Object.keys(variants.max).length === 0
+
 // What a model offers as effort, for /effort and for the Effort row. With nothing picked the
-// model decides, which is what "auto" asks for, so only a model without "auto" needs a word for it.
-// `list` is what the program's own key goes through. That holds ultracode without a helper too.
+// model decides, which is what "max" asks for and "auto" did before it, so only a model without
+// either needs a word for it. `list` is what the program's own key goes through. That holds
+// ultracode without a helper too.
 export function effortChoices(variants, picked, helpersReady = true) {
   const list = Object.keys(variants ?? {})
   const offered = helpersReady ? list : list.filter((value) => value !== helperEffort)
   if (offered.length === 0) return
-  const nothing = list.includes("auto") ? "auto" : "default"
-  const values = list.includes("auto") ? offered : [nothing, ...offered]
+  const own = hasLevels(variants)
+  const nothing = own ? "max" : list.includes("auto") ? "auto" : "default"
+  const values = nothing === "default" ? [nothing, ...offered] : offered
   return {
     list,
     values,
     current: offered.includes(picked) ? picked : nothing,
-    notes: values.map((value) => effortNotes[value] ?? ""),
+    notes: values.map((value) => (levels.includes(value) && !own ? "" : effortNotes[value] ?? "")),
   }
 }
 

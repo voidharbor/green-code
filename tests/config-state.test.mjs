@@ -160,7 +160,51 @@ test("hintRow drops keys from the front, so the way out and the note stay", () =
   assert.equal(hintRow([], 9), "")
 })
 
-test("effortChoices offers what the model has, and auto stands for nothing picked", () => {
+const levels = {
+  low: { reasoningEffort: "none" }, medium: { reasoningEffort: "minimal" }, high: { reasoningEffort: "low" },
+  xhigh: { reasoningEffort: "high" }, max: {}, ultracode: {},
+}
+
+test("effortChoices offers the levels in the order of the config, and max stands for nothing picked", () => {
+  const choices = effortChoices(levels, undefined)
+  assert.deepEqual(choices.values, ["low", "medium", "high", "xhigh", "max", "ultracode"])
+  assert.deepEqual(choices.list, choices.values)
+  assert.equal(choices.current, "max")
+  assert.deepEqual(choices.notes, [
+    "No thinking first, the answer starts at once",
+    "A short think first",
+    "A longer think",
+    "Longer still",
+    "No limit: the model decides how long to think. The default.",
+    "Asks Claude. Text leaves this computer and uses your plan.",
+  ])
+  for (const level of choices.values) assert.equal(effortChoices(levels, level).current, level)
+  // What the program still remembers from before the levels is nothing picked.
+  for (const old of ["auto", "fast"]) assert.equal(effortChoices(levels, old).current, "max")
+})
+
+test("effortChoices leaves ultracode out of the levels without a helper", () => {
+  const choices = effortChoices(levels, "ultracode", false)
+  assert.deepEqual(choices.values, ["low", "medium", "high", "xhigh", "max"])
+  assert.equal(choices.notes.length, 5)
+  assert.equal(choices.current, "max")
+  assert.deepEqual(choices.list, Object.keys(levels))
+})
+
+test("effortChoices takes max before auto when a model has both", () => {
+  const choices = effortChoices({ auto: {}, high: {}, max: {} }, undefined)
+  assert.deepEqual(choices.values, ["auto", "high", "max"])
+  assert.equal(choices.current, "max")
+})
+
+test("effortChoices does not take the levels of another provider for its own", () => {
+  const choices = effortChoices({ low: { reasoningEffort: "low" }, max: { reasoningEffort: "max" } }, undefined)
+  assert.deepEqual(choices.values, ["default", "low", "max"])
+  assert.equal(choices.current, "default")
+  assert.deepEqual(choices.notes, ["The model's own setting", "", ""])
+})
+
+test("effortChoices offers what an old config has, and auto stands for nothing picked", () => {
   const variants = { auto: {}, fast: { reasoningEffort: "none" } }
   assert.deepEqual(effortChoices(variants, undefined), {
     list: ["auto", "fast"],
@@ -227,6 +271,11 @@ test("stepsTo counts the presses of a key that goes through a list and then to n
   assert.equal(stepsTo([], undefined, undefined), 0)
   assert.equal(stepsTo(["auto", "fast", "ultracode"], "ultracode", "auto"), 2)
   assert.equal(stepsTo(["low", "ultracode"], "ultracode", "auto"), 1)
+  const six = Object.keys(levels)
+  assert.equal(stepsTo(six, undefined, "low"), 1)
+  assert.equal(stepsTo(six, "low", "max"), 4)
+  assert.equal(stepsTo(six, "max", "low"), 3)
+  assert.equal(stepsTo(six, "ultracode", undefined), 1)
 })
 
 // Every look is what the prompt box shows after a frame. Only what differs from a quiet start
