@@ -29,9 +29,14 @@ export function parseNotes(text) {
   return notes
 }
 
-// 131,072 tokens are "128K", the name people know a window by.
+// 131,072 tokens are "128K", the name people know a window by. A place that counts in round
+// thousands gets those: 200,000 are "200K", and a million or 1,048,576 are "1M".
 export function windowName(size) {
-  return size % 1024 === 0 ? `${size / 1024}K` : size.toLocaleString("en-US")
+  for (const unit of [1024, 1000]) {
+    if (size % (unit * unit) === 0) return `${size / (unit * unit)}M`
+    if (size % unit === 0 && size / unit < 1000) return `${size / unit}K`
+  }
+  return size.toLocaleString("en-US")
 }
 
 function windowSize(model) {
@@ -80,6 +85,46 @@ export function matching(rows, query) {
   const wanted = query.trim().toLowerCase()
   if (!wanted) return rows
   return rows.filter((row) => [row.name, row.id, row.note, row.provider].some((text) => text.toLowerCase().includes(wanted)))
+}
+
+const recentShown = 5
+
+// What a place where models run is, in a few plain words: green-code's own, or one that the chat
+// is sent to and that is paid.
+export const placeWords = (own) => (own ? "local models, free" : "leaves this computer, paid")
+
+// The list as it is drawn: first the models used last, then one section for each place where
+// models run, under a line that says what that place is. green-code's own places come first;
+// `ours` names them. `recent` is the engine's own list of the models used last, newest first.
+// What is typed narrows the sections and leaves the recent ones out, so a model is found once.
+export function pickLines(rows, recent = [], query = "", ours = [], gaps = false) {
+  const lines = []
+  // With `gaps` an empty line stands before every section but the first.
+  const head = (text) => {
+    if (gaps && lines.length) lines.push({ gap: true })
+    lines.push({ head: text })
+  }
+  if (!query.trim()) {
+    const seen = new Set()
+    for (const used of recent) {
+      const place = placeOf(rows, used)
+      if (!place || seen.has(place.at)) continue
+      if (seen.size === 0) head("Recent")
+      seen.add(place.at)
+      lines.push({ row: rows[place.at], recent: true })
+      if (seen.size === recentShown) break
+    }
+  }
+  const found = matching(rows, query)
+  const own = (id) => ours.includes(id)
+  // Stable: places of one kind stay in the order they were given.
+  const places = [...new Set(found.map((row) => row.providerID))].sort((a, b) => Number(own(b)) - Number(own(a)))
+  for (const id of places) {
+    const section = found.filter((row) => row.providerID === id)
+    head(`${section[0].provider} · ${placeWords(own(id))}`)
+    for (const row of section) lines.push({ row, recent: false })
+  }
+  return lines
 }
 
 // Where the model in use is: its row, and the window it runs in.

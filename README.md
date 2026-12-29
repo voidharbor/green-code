@@ -175,11 +175,11 @@ The setting applies to every way of starting green-code. A program that starts `
 
 `/models` opens one screen for the three things that decide how the model answers. The key for the model list and the **Model** row of `/config` open the same screen.
 
-- The list has every model once, with one line on what it is for. The model green-code starts on comes first and is marked `★ recommended`. `●` marks the model in use.
+- The list starts with **Recent**: the models you used last, newest first, each with the place it runs at. Below it every place where models run has a section of its own, under a line that says what the place is: green-code's own first (`Deep Thought · local models, free`), then any other (`Venice AI · leaves this computer, paid`). Each model has one line on what it is for. `★ recommended` marks the model green-code starts on, `●` the model in use.
 - **Window** shows the windows that model is offered in. The model's own window has the star.
 - **Effort** shows how much the model thinks first. `auto` has the star for every model: no effort was ever measured for one model against another, so the advice is to let the model decide.
 
-Up and down move through the models, and the two rows below follow. They show what is recommended for the model under the pointer, or what is in use when it is the model in use. Left and right change the window, Tab changes the effort, and typing narrows the list. Enter takes all three at once. Esc leaves everything as it was.
+Up and down move through the models, and the two rows below follow. They show what is recommended for the model under the pointer, or what is in use when it is the model in use. Left and right change the window, Tab changes the effort, and typing narrows the sections; the recent ones are left out then, so a model is found once. Enter takes all three at once. Esc leaves everything as it was. With a model of another place under the pointer, the Window row says that the chat is sent there and paid there.
 
 A pick counts for the chat that is open, from its next message on. A chat that holds more than a smaller window is tidied up at once. For the model green-code starts on, the window is also kept for new chats, in the same setting that `/context` and `green-code settings context` use. A model or an effort is not kept that way: the next start goes back to the model the server names as its default.
 

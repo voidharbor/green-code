@@ -11,7 +11,7 @@ import {
 import { contextChoices, contextSummary, defaultModel } from "./context-state.mjs"
 import { lookFor, looks, mascotChoices, shortPath } from "./look-state.mjs"
 import {
-  effortFor, matching, optionLines, optionText, parseNotes, pickHints, pickModels, placeOf, recommendedEffort, stepIn, summary, windowFor,
+  effortFor, optionLines, optionText, parseNotes, pickHints, pickLines, pickModels, placeOf, recommendedEffort, stepIn, summary, windowFor,
   windowName, wrapLines,
 } from "./pick-state.mjs"
 
@@ -255,11 +255,13 @@ function openEffort(api: TuiPluginApi, state: State) {
 type EngineStore = {
   model: {
     current: () => { providerID: string; modelID: string } | undefined
+    recent?: () => { providerID: string; modelID: string }[]
     set: (model: { providerID: string; modelID: string }, options?: { recent?: boolean }) => void
     variant: { current: () => string | undefined; set: (value: string | undefined) => void }
   }
 }
 type PickRow = ReturnType<typeof pickModels>[number]
+type PickLine = { head?: string; gap?: boolean; row?: PickRow; recent?: boolean }
 
 // The engine keeps the picked model and effort in a store that plugins are not handed. A dialog
 // is drawn within that store's reach, so it is among what the dialog can see (1.18.34).
@@ -320,27 +322,26 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
   // With nothing picked the model decides, which the rows call auto.
   const usedEffort = effortChoices(used?.window.variants, store.model.variant.current(), helpersReady)?.current
   const [query, setQuery] = createSignal("")
-  const [at, setAt] = createSignal(used?.at ?? 0)
+  const [at, setAt] = createSignal(0)
   const [wantedWindow, setWantedWindow] = createSignal<string>()
   const [wantedEffort, setWantedEffort] = createSignal<string>()
   const [busy, setBusy] = createSignal(false)
   const [problem, setProblem] = createSignal("")
 
-  const shown = createMemo(() => matching(rows, query()) as PickRow[])
-  const pointer = () => move(at(), 0, shown().length)
-  const row = () => shown()[pointer()] as PickRow | undefined
   const isUsed = (candidate: PickRow | undefined) => Boolean(candidate && used && rows[used.at] === candidate)
   const window = () => row() && windowFor(row(), wantedWindow(), inUse)
   const efforts = () => effortChoices(window()?.variants, undefined, helpersReady)
   const effort = () => effortFor(efforts(), wantedEffort(), isUsed(row()) ? usedEffort : undefined)
 
   const mark = "★ recommended · "
+  const hosted = (entry: PickRow | undefined) => Boolean(entry && !local.includes(entry.providerID))
   const about = (entry: PickRow) => {
     const own = entry.windows.find((window) => window.recommended)
-    const where = local.includes(entry.providerID) ? "" : `at ${entry.provider}`
-    return entry.note || [own?.size === undefined ? "" : `${windowName(own.size)} window`, where].filter(Boolean).join(", ")
+    return entry.note || (own?.size === undefined ? "" : `${windowName(own.size)} window`)
   }
-  const aboutLine = (entry: PickRow) => (entry.recommended ? mark : "") + about(entry)
+  // Among the models used last no line above says where a model runs, so its own line does.
+  const where = (entry: PickRow) => entry.provider + (hosted(entry) ? ", paid" : "")
+  const aboutLine = (entry: PickRow) => (entry.recommended ? mark : "") + [where(entry), about(entry)].filter(Boolean).join(" · ")
   const windowsOf = (entry: PickRow | undefined, picked: PickRow["windows"][number] | undefined) =>
     (entry?.windows ?? []).filter((item) => item.size !== undefined).map((item) => ({
       text: windowName(item.size!), on: item === picked, star: item.recommended,
@@ -371,14 +372,28 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
   const height = () => Math.max(2, wide()
     ? size().height - 7 - windowRows() - effortRows() - 3
     : roomFor(aboutRows(), meaningRows(3), meaningRows(2)))
-  const listRows = () => Math.min(rows.length, height())
+  // The models used last, as the engine's own list of them has it. A model may be drawn twice,
+  // among those and in the section of the place it runs at.
+  const recent = [...(store.model.recent?.() ?? [])]
+  // An empty line before each section, as long as the whole list still fits with them.
+  const airy = () => pickLines(rows, recent, "", local, true).length <= height()
+  const lines = createMemo(() => pickLines(rows, recent, query(), local, airy()) as PickLine[])
+  // The pointer goes from model to model. The lines that name a section are passed over.
+  const stops = createMemo(() => lines().flatMap((line, index) => (line.row ? [index] : [])))
+  const pointer = () => move(at(), 0, stops().length)
+  const pointed = () => stops()[pointer()]
+  const row = () => lines()[pointed()]?.row
+  const stopOf = (wanted: PickRow | undefined) => Math.max(0, stops().findIndex((index) => lines()[index].row === wanted))
+  const listRows = () => Math.min(pickLines(rows, recent, "", local, airy()).length, height())
   const view = createMemo((before: { start: number }) =>
-    windowOf(pointer(), shown().length, listRows(), before.start), { start: 0 })
+    windowOf(pointed() ?? 0, lines().length, listRows(), before.start), { start: 0 })
+  setAt(stopOf(used ? rows[used.at] : undefined))
   const nameWidth = () => Math.min(Math.max(8, ...rows.map((entry) => [...entry.name].length)) + 3, wide() ? 34 : size().width - 10)
   const windowNote = () => {
     const picked = window()
     if (!row() || !picked) return ""
     const words = [picked.size === undefined ? "" : `${picked.size.toLocaleString("en-US")} tokens.`]
+    if (hosted(row())) words.push(`Runs at ${row()!.provider}: the chat is sent there and paid there.`)
     // The chat that is open moves with the pick, which /context never did.
     if (isUsed(row()) && (picked.size ?? 0) < (used!.window.size ?? 0)) words.push("A longer chat is tidied up at once.")
     if (row()!.windows.length === 1) words.push("The one window this model is offered in.")
@@ -419,15 +434,16 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
   }
 
   const search = (text: string) => {
+    const before = row()
     setQuery(text)
-    setAt(text ? 0 : Math.max(0, rows.indexOf(row() ?? rows[used?.at ?? 0])))
+    setAt(text ? 0 : stopOf(before ?? (used ? rows[used.at] : undefined)))
   }
   // Answers whether the key was used. Escape and ctrl+c are left to the program, which closes
   // the screen and gives the keys back to the prompt box.
   const press = (key: { name: string; sequence: string; ctrl: boolean; meta: boolean; shift: boolean; super?: boolean }) => {
     if (busy()) return true
     setProblem("")
-    if (key.ctrl && (key.name === "n" || key.name === "p")) return setAt(move(pointer(), key.name === "n" ? 1 : -1, shown().length)), true
+    if (key.ctrl && (key.name === "n" || key.name === "p")) return setAt(move(pointer(), key.name === "n" ? 1 : -1, stops().length)), true
     if (key.ctrl || key.meta || key.super) return false
     switch (key.name) {
       case "escape":
@@ -436,15 +452,15 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
         return true
       case "up":
       case "down":
-        setAt(move(pointer(), key.name === "up" ? -1 : 1, shown().length))
+        setAt(move(pointer(), key.name === "up" ? -1 : 1, stops().length))
         return true
       case "pageup":
       case "pagedown":
-        setAt(move(pointer(), key.name === "pageup" ? -listRows() : listRows(), shown().length))
+        setAt(move(pointer(), key.name === "pageup" ? -listRows() : listRows(), stops().length))
         return true
       case "home":
       case "end":
-        setAt(key.name === "home" ? 0 : move(shown().length, 0, shown().length))
+        setAt(key.name === "home" ? 0 : move(stops().length, 0, stops().length))
         return true
       case "left":
       case "right":
@@ -474,23 +490,29 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
     }
   }, { priority: -1 }))
 
-  const ModelRow = (rowProps: { row: PickRow; at: number }) => {
-    const pointed = () => rowProps.at === pointer()
-    const room = () => size().width - 8 - nameWidth() - (rowProps.row.recommended ? mark.length : 0)
+  const ModelRow = (rowProps: { line: PickLine; at: number }) => {
+    const entry = () => rowProps.line.row!
+    const lit = () => rowProps.at === pointed()
+    const said = () => (rowProps.line.recent ? [where(entry()), about(entry())].filter(Boolean).join(" · ") : about(entry()))
+    const room = () => size().width - 8 - nameWidth() - (entry().recommended ? mark.length : 0)
     return (
       <box flexDirection="row" height={1} flexShrink={0}>
-        <text width={4} flexShrink={0} fg={pointed() ? theme().primary : theme().textMuted}>{pointed() ? "  ❯ " : "    "}</text>
-        <text width={2} flexShrink={0} fg={theme().primary}>{isUsed(rowProps.row) ? "● " : "  "}</text>
-        <text width={nameWidth()} flexShrink={0} fg={pointed() ? theme().primary : theme().text} wrapMode="none">
-          {fit(rowProps.row.name, nameWidth() - 2)}
+        <text width={4} flexShrink={0} fg={lit() ? theme().primary : theme().textMuted}>{lit() ? "  ❯ " : "    "}</text>
+        <text width={2} flexShrink={0} fg={theme().primary}>{isUsed(entry()) ? "● " : "  "}</text>
+        <text width={nameWidth()} flexShrink={0} fg={lit() ? theme().primary : theme().text} wrapMode="none">
+          {fit(entry().name, nameWidth() - 2)}
         </text>
-        <Show when={wide()} fallback={<Show when={rowProps.row.recommended}><text fg={theme().accent}>{"★"}</text></Show>}>
-          <Show when={rowProps.row.recommended}><text fg={theme().accent} wrapMode="none">{mark}</text></Show>
-          <text fg={theme().textMuted} wrapMode="none">{fit(about(rowProps.row), room())}</text>
+        <Show when={wide()} fallback={<Show when={entry().recommended}><text fg={theme().accent}>{"★"}</text></Show>}>
+          <Show when={entry().recommended}><text fg={theme().accent} wrapMode="none">{mark}</text></Show>
+          <text fg={theme().textMuted} wrapMode="none">{fit(said(), room())}</text>
         </Show>
       </box>
     )
   }
+  // The line over a section: where its models run, and what that means.
+  const Head = (headProps: { text: string }) => (
+    <text fg={theme().accent} flexShrink={0} wrapMode="none">{`  ${fit(headProps.text, size().width - 4)}`}</text>
+  )
 
   const Options = (optionProps: { name: string; values: { text: string; on: boolean; star: boolean }[]; rows: number }) => (
     <box flexDirection="row" height={optionProps.rows} flexShrink={0} paddingLeft={2}>
@@ -544,11 +566,15 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
       <box height={1} flexShrink={0} />
       <box height={listRows()} flexShrink={0} flexDirection="column">
         <Show when={view().start > 0}><More text={`↑ ${view().start} more`} /></Show>
-        <Index each={shown().slice(view().start, view().end)}>
-          {(entry, index) => <ModelRow row={entry()} at={view().start + index} />}
+        <Index each={lines().slice(view().start, view().end)}>
+          {(line, index) => (
+            <Show when={line().row} fallback={<Show when={line().head} fallback={<box height={1} flexShrink={0} />}><Head text={line().head!} /></Show>}>
+              <ModelRow line={line()} at={view().start + index} />
+            </Show>
+          )}
         </Index>
         <Show when={view().more > 0}><More text={`↓ ${view().more} more`} /></Show>
-        <Show when={shown().length === 0}>
+        <Show when={stops().length === 0}>
           <More text={fit(rows.length ? `No model has "${query()}" in its name or its note.` : "No models are listed.", size().width - 8)} />
         </Show>
       </box>

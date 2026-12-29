@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { effortChoices } from "../config-state.mjs"
 import {
-  effortFor, matching, optionLines, optionText, parseNotes, pickHints, pickModels, placeOf, recommendedEffort, stepIn, summary, windowFor,
-  windowName, wrapLines,
+  effortFor, matching, optionLines, optionText, parseNotes, pickHints, pickLines, pickModels, placeOf, placeWords, recommendedEffort, stepIn,
+  summary, windowFor, windowName, wrapLines,
 } from "../pick-state.mjs"
 
 const efforts = { auto: {}, fast: {}, ultracode: {} }
@@ -66,7 +66,12 @@ test("no providers, no rows", () => {
 test("a window is named the way people say it", () => {
   assert.equal(windowName(131072), "128K")
   assert.equal(windowName(65536), "64K")
-  assert.equal(windowName(200000), "200,000")
+  assert.equal(windowName(200000), "200K")
+  assert.equal(windowName(1000000), "1M")
+  assert.equal(windowName(1048576), "1M")
+  assert.equal(windowName(262144), "256K")
+  assert.equal(windowName(32768), "32K")
+  assert.equal(windowName(12345), "12,345")
 })
 
 test("notes are plain lines: cut short, on one line, with nothing a terminal acts on", () => {
@@ -191,4 +196,52 @@ test("the keys never give way to what the marks mean", () => {
   assert.deepEqual(pickHints(70, false, false), ["↑↓ model · ←→ window · tab effort · enter to use · esc to go back"])
   assert.deepEqual(pickHints(42, false, true), ["↑↓ model · ←→ window · tab effort", "enter to use · esc to go back"])
   assert.deepEqual(pickHints(42, true, true)[1], "enter to use · esc to clear")
+})
+
+const drawn = (lines) => lines.map((line) => (line.gap ? "" : line.head ?? `${line.recent ? "recent " : ""}${line.row.providerID}/${line.row.id}`))
+
+test("with room for it, an empty line stands before every section but the first", () => {
+  const recent = [{ providerID: "home", modelID: "small" }]
+  assert.deepEqual(drawn(pickLines(rows, recent, "", ["home"], true)), [
+    "Recent", "recent home/small", "",
+    "Home · local models, free", "home/big", "home/small", "home/odd-64k", "",
+    "Away · leaves this computer, paid", "away/big",
+  ])
+  assert.equal(drawn(pickLines(rows, [], "small", ["home"], true))[0], "Home · local models, free")
+})
+
+test("the list has a section for each place where models run, green-code's own first", () => {
+  const mixed = pickModels([providers[1], providers[0]], "home/big", notes)
+  assert.deepEqual(drawn(pickLines(mixed, [], "", ["home"])), [
+    "Home · local models, free", "home/big", "home/small", "home/odd-64k",
+    "Away · leaves this computer, paid", "away/big",
+  ])
+  assert.equal(placeWords(true), "local models, free")
+  assert.equal(placeWords(false), "leaves this computer, paid")
+})
+
+test("the models used last come first, newest first, each once, and only those that are offered", () => {
+  const recent = [
+    { providerID: "away", modelID: "big" }, { providerID: "home", modelID: "big-64k" }, { providerID: "gone", modelID: "x" },
+    { providerID: "home", modelID: "big" }, { providerID: "home", modelID: "small" },
+  ]
+  assert.deepEqual(drawn(pickLines(rows, recent, "", ["home"])).slice(0, 4), ["Recent", "recent away/big", "recent home/big", "recent home/small"])
+  // A window of a model is that model, whichever of the two was used.
+  assert.equal(pickLines(rows, recent, "", ["home"])[2].row, big)
+})
+
+test("no more than five recent models are shown, and none makes no section", () => {
+  const many = pickModels([{ id: "p", name: "P", models: Object.fromEntries("abcdefg".split("").map((id) => [id, model(id, 1024)])) }])
+  const recent = "gfedcba".split("").map((modelID) => ({ providerID: "p", modelID }))
+  assert.deepEqual(drawn(pickLines(many, recent, "", ["p"])).slice(0, 7), ["Recent", "recent p/g", "recent p/f", "recent p/e", "recent p/d", "recent p/c", "P · local models, free"])
+  assert.equal(drawn(pickLines(many, [], "", ["p"]))[0], "P · local models, free")
+  assert.equal(drawn(pickLines(many, undefined, "", ["p"]))[0], "P · local models, free")
+})
+
+test("typing narrows the sections and leaves the recent ones out, so a model is found once", () => {
+  const recent = [{ providerID: "away", modelID: "big" }]
+  assert.deepEqual(drawn(pickLines(rows, recent, "big", ["home"])), ["Home · local models, free", "home/big", "Away · leaves this computer, paid", "away/big"])
+  assert.deepEqual(drawn(pickLines(rows, recent, "small", ["home"])), ["Home · local models, free", "home/small"])
+  assert.deepEqual(pickLines(rows, recent, "nothing like it", ["home"]), [])
+  assert.deepEqual(pickLines([], recent, "", ["home"]), [])
 })
