@@ -7,7 +7,9 @@ Costs nothing: the model is a small server in this program and the helper's prog
 tests/stand-in-claude, named by its full path as the launcher does it. Another program named
 claude comes first in PATH and must never run. Both are printed and checked before every start
 of the engine. Needs OpenCode 1.18.34 and skips itself without it. TEST_BASH=/path/to/bash-3.2
-runs the watchdog with that bash.
+runs the watchdog with that bash. Parts named on the command line run alone, such as
+
+    python3 tests/helper-engine.py offers effort_levels
 """
 import fcntl
 import json
@@ -32,6 +34,12 @@ VERSION = "1.18.34"
 TOOL = "ask_stronger_model"
 REPO = Path(__file__).resolve().parent.parent
 LIMIT = 3
+# The efforts of green-code's own models, as the launcher writes them, and those from before.
+LEVELS = {
+    "low": {"reasoningEffort": "none"}, "medium": {"reasoningEffort": "minimal"}, "high": {"reasoningEffort": "low"},
+    "xhigh": {"reasoningEffort": "high"}, "max": {}, "ultracode": {},
+}
+OLD_LEVELS = {"auto": {}, "fast": {"reasoningEffort": "none"}, "ultracode": {}}
 SECRETS = {
     "GREEN_CODE_TOKEN": "planted-1", "ANTHROPIC_API_KEY": "planted-2", "OPENAI_API_KEY": "planted-3",
     "CLAUDE_CODE_OAUTH_TOKEN": "planted-4", "SOME_PASSWORD": "planted-5",
@@ -175,6 +183,7 @@ class Box:
         self.program = folder / "helper/program"
         self.wrong = folder / "wrong-program-ran"
         self.mcp = {}
+        self.variants = LEVELS
         self.project = folder / "project"
         self.list = folder / "config/green-code/helpers.log"
         self.engine_pid = folder / "engine-pid"
@@ -225,8 +234,7 @@ class Box:
                 "models": {"stub": {
                     "name": "Stub", "tool_call": True, "reasoning": True, "temperature": True,
                     "limit": {"context": 65536, "output": 8192},
-                    "variants": {"low": {"reasoningEffort": "none"}, "medium": {"reasoningEffort": "minimal"},
-                                 "high": {"reasoningEffort": "low"}, "xhigh": {"reasoningEffort": "high"}, "max": {}, "ultracode": {}},
+                    "variants": self.variants,
                 }},
             }},
         }))
@@ -846,8 +854,8 @@ def one_screen(box, words):
     served = Served(box, options={"seconds": 60})
     try:
         chat = served.chat()
-        main = served.say(chat, "ASK", "auto")
-        check("one chat, auto: no tool", main and TOOL not in tools(main[0]))
+        main = served.say(chat, "ASK", "max")
+        check("one chat, max: no tool", main and TOOL not in tools(main[0]))
         got = results(main[-1])
         check("a call all the same is turned away and starts nothing", not box.calls() and len(got) == 1, got)
         main = served.say(chat, "ASK", "ultracode")
@@ -867,13 +875,13 @@ def one_screen(box, words):
         check("a chat the model opened belongs to the same task: no second call for the same question",
               len(box.calls()) == 4 and len(got) == 2 and "already asked" in got[0] and "STAND-IN ANSWER" in got[1], (len(box.calls()), got))
 
-        for effort in ("auto", "ultracode"):
+        for effort in ("max", "ultracode"):
             main = served.say(served.chat(), "FULL", effort)
             after = [body for body in main if not any(
                 message["role"] == "user" and "FULL" in message_text(message) for message in body["messages"])]
             check(f"{effort}: the engine shortened the chat and went on by itself", len(after) == 1, len(main))
             if after:
-                check(f"{effort}: that request {'has no tool' if effort == 'auto' else 'has the tool and the instruction'}",
+                check(f"{effort}: that request {'has no tool' if effort == 'max' else 'has the tool and the instruction'}",
                       (TOOL in tools(after[0]), system(after[0])[0].endswith(words)) == ((effort == "ultracode"),) * 2,
                       tools(after[0]))
 
@@ -903,21 +911,21 @@ def one_screen(box, words):
 
 
 class Screen:
-    """The full screen in a terminal of its own, with the effort ultracode and a first message."""
+    """The full screen in a terminal of its own, with an effort remembered from the last time."""
 
     ROWS, COLUMNS = 40, 120
     # The engine paints with places and signs: go to a place, a sequence without a sign, or one sign.
     PAINT = re.compile(r"\x1b\[(\d+);(\d+)H|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[\]P_][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b.|(.)", re.DOTALL)
 
-    def __init__(self, box, prompt, **settings):
+    def __init__(self, box, *words, remembered="ultracode", **settings):
         self.box = box
         self.painted = b""
         self.effort = box.folder / "state/opencode/model.json"
         self.effort.parent.mkdir(exist_ok=True)
-        self.effort.write_text(json.dumps({"recent": [], "favorite": [], "variant": {"ollama/stub": "ultracode"}}))
+        self.effort.write_text(json.dumps({"recent": [], "favorite": [], "variant": {"ollama/stub": remembered} if remembered else {}}))
         self.terminal, inside = pty.openpty()
         fcntl.ioctl(inside, termios.TIOCSWINSZ, struct.pack("HHHH", self.ROWS, self.COLUMNS, 0, 0))
-        self.engine = box.start(["--prompt", prompt], terminal=inside, TERM="xterm-256color", **settings)
+        self.engine = box.start([*words], terminal=inside, TERM="xterm-256color", **settings)
         os.close(inside)
         threading.Thread(target=self.read, daemon=True).start()
 
@@ -949,6 +957,27 @@ class Screen:
             time.sleep(0.2)
         return False
 
+    def gone_within(self, text, seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if text not in self.shown():
+                return True
+            time.sleep(0.2)
+        return False
+
+    def row_with(self, text):
+        return next((row for row in self.shown().splitlines() if text in row), "")
+
+    def keys(self, *keys):
+        """Key by key: what arrives in one piece is taken for pasted text."""
+        for key in keys:
+            os.write(self.terminal, key.encode())
+            time.sleep(0.05)
+        time.sleep(1)
+
+    def command(self, word):
+        self.keys(*word, "\r")
+
     def close(self):
         """The person closes the window."""
         os.close(self.terminal)
@@ -966,7 +995,7 @@ def full_screen(box):
     """A person at the screen with auto-approve off, who then closes the window while the helper works."""
     box.model.plans = {"PLAN-SCREEN": [[ask("Why does it fail?", ["src/a.js", "b.md"])]]}
     before = len(box.listed())
-    screen = Screen(box, "PLAN-SCREEN", mode="stubborn", options={"seconds": 60}, OPENCODE_PERMISSION=json.dumps({TOOL: "ask"}))
+    screen = Screen(box, "--prompt", "PLAN-SCREEN", mode="stubborn", options={"seconds": 60}, OPENCODE_PERMISSION=json.dumps({TOOL: "ask"}))
     try:
         asked = screen.wait_for(f"Call tool {TOOL}")
         shown = screen.shown()
@@ -984,6 +1013,45 @@ def full_screen(box):
         screen.stop()
     lines = box.listed()[before:]
     check("the call is in the list", len(lines) == 1 and lines[0].endswith("\tsrc/a.js, b.md"), lines)
+
+
+def effort_levels(box):
+    """The efforts as a person sees and picks them, and what becomes of the names from before."""
+    path = box.folder / "tui.json"
+    path.write_text(json.dumps({"plugin": [str(REPO / name) for name in ("green-look.tsx", "green-config.tsx")]}))
+    shown_in = {"OPENCODE_TUI_CONFIG": str(path), "GREEN_CODE_NO_TITLE": "1"}
+    renamed = "fast is now called low."
+    kept = box.folder / "state/opencode/model.json"
+
+    def box_row(screen):
+        """What the row of the typing box says after the name of the agent."""
+        return screen.row_with(" Stub")
+
+    def on_screen(name, *words, **settings):
+        screen = Screen(box, *words, **shown_in, **settings)
+        check(f"{name}: the screen is there", screen.wait_for("commands"), screen.shown())
+        time.sleep(2)
+        return screen
+
+    def picked(screen):
+        """The value of the Effort row in the settings menu, which is closed again."""
+        screen.command("/config")
+        screen.keys(*"effort")
+        row = screen.row_with("❯")
+        screen.keys("\x1b")
+        screen.keys("\x1b")
+        return row.split()[-1] if "Effort" in row else row
+
+    screen = on_screen("nothing remembered", remembered=None)
+    try:
+        print(screen.shown())
+        screen.command("/effort")
+        shown = screen.shown()
+        print(shown)
+        print(picked(screen))
+    finally:
+        screen.close()
+        screen.stop()
 
 
 def engine_version():
@@ -1017,6 +1085,7 @@ def main():
             "answers": lambda: answers(box),
             "time_limit": lambda: time_limit(box), "engine_killed": lambda: engine_killed(box), "watch_alone": lambda: watch_alone(box),
             "nested": lambda: nested(box), "one_screen": lambda: one_screen(box, words), "full_screen": lambda: full_screen(box),
+            "effort_levels": lambda: effort_levels(box),
         }.items():
             if not only or part in only:
                 call()
