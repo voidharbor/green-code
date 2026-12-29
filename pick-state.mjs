@@ -114,9 +114,6 @@ export function matching(rows, query) {
 }
 
 const recentShown = 5
-// A paid place with more models than this is one line until something is typed: a service can
-// offer a hundred, and they would bury the handful a person uses.
-const manyModels = 5
 
 // What a place where models run is, in a few plain words. Each line has to be true by itself:
 // a person picks here where their work goes. green-code has two places of its own, the computer
@@ -127,6 +124,8 @@ export const placeWords = (providerID) => ownPlaces[providerID] ?? "paid, the ch
 
 // The list as it is drawn: first the models used last, then one section for each place where
 // models run, under a line that says what that place is. green-code's own places come first.
+// Every model of every place is in it, a paid service's hundred too: the screen shows a part of
+// the list at a time and moves through it, so the length of the list is not the screen's size.
 // `recent` is the engine's own list of the models used last, newest first. What is typed
 // narrows the sections and leaves the recent ones out, so a model is found once.
 export function pickLines(rows, recent = [], query = "", gaps = false) {
@@ -154,10 +153,6 @@ export function pickLines(rows, recent = [], query = "", gaps = false) {
   for (const id of places) {
     const section = found.filter((row) => row.providerID === id)
     head(`${section[0].provider} · ${placeWords(id)}`)
-    if (!query.trim() && !own(id) && section.length > manyModels) {
-      lines.push({ info: `${section.length} models. Type a name to find one.` })
-      continue
-    }
     for (const row of section) lines.push({ row, recent: false })
   }
   return lines
@@ -266,3 +261,7 @@ export const pickMarks = "● in use  ★ recommended"
 
 // How many places on the screen the choices of one row take.
 export const optionCells = (values) => values.reduce((sum, value) => sum + cells(optionText(value)), 0)
+
+// How many rows of the list are shown at a time. A list as tall as a large screen is a wall of
+// small letters, so it stops at a size the eye takes in, and the rest is moved through.
+export const listShown = 20

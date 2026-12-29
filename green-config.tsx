@@ -12,8 +12,8 @@ import {
 import { contextChoices, contextSummary, defaultModel } from "./context-state.mjs"
 import { lookFor, looks, mascotChoices, shortPath } from "./look-state.mjs"
 import {
-  effortFor, optionLines, optionText, parseFacts, parseNotes, pickHints, pickLines, pickMarks, pickModels, placeOf, recommendedEffort, stepIn,
-  summary, windowFor, windowName, wrapLines,
+  effortFor, listShown, optionLines, optionText, parseFacts, parseNotes, pickHints, pickLines, pickMarks, pickModels, placeOf, recommendedEffort,
+  stepIn, summary, windowFor, windowName, wrapLines,
 } from "./pick-state.mjs"
 
 type Row = {
@@ -416,16 +416,17 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
   const pointed = () => stops()[pointer()]
   const row = () => lines()[pointed()]?.row
   const stopOf = (wanted: PickRow | undefined) => Math.max(0, stops().findIndex((index) => lines()[index].row === wanted))
-  // As many rows as the list has before anything is typed, a dozen at least, and what the screen
-  // leaves at most. A search that finds more is moved through.
-  const listRows = () => Math.max(3, Math.min(Math.max(12, pickLines(rows, recent, "", true).length), size().height - 2 - fixed()))
+  // As many rows as the list has before anything is typed, a dozen at least. A long list, and a
+  // paid service can have more than a hundred models, is shown a part at a time and moved
+  // through, so the box stays a box and the two rows of choices stay where they are.
+  const listRows = () => Math.max(3, Math.min(Math.max(12, pickLines(rows, recent, "", true).length), listShown, size().height - 2 - fixed()))
   const boxHigh = () => fixed() + listRows()
   // Where the engine puts its own lists, a quarter down, or higher when the box needs the room.
   const boxTop = () => Math.max(0, Math.min(Math.round(size().height / 4), size().height - boxHigh() - 1))
   const view = createMemo((before: { start: number }) =>
     windowOf(pointed() ?? 0, lines().length, listRows(), before.start), { start: 0 })
   setAt(stopOf(used ? rows[used.at] : undefined))
-  const nameWidth = () => Math.min(Math.max(8, ...rows.filter((entry) => !hosted(entry)).map((entry) => [...entry.name].length)) + 2, wide() ? 30 : inner() - 6)
+  const nameWidth = () => Math.min(Math.max(8, ...rows.map((entry) => [...entry.name].length)) + 2, wide() ? 32 : inner() - 6)
   const windowNote = () => {
     const picked = window()
     if (!row() || !picked) return ""

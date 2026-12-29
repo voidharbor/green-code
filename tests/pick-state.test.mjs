@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { effortChoices } from "../config-state.mjs"
 import {
-  effortFor, matching, optionCells, optionLines, optionText, parseFacts, parseNotes, pickHints, pickLines, pickMarks, pickModels, placeOf, placeWords,
+  effortFor, listShown, matching, optionCells, optionLines, optionText, parseFacts, parseNotes, pickHints, pickLines, pickMarks, pickModels, placeOf,
+  placeWords,
   recommendedEffort, stepIn, summary, windowFor, windowName, wrapLines,
 } from "../pick-state.mjs"
 
@@ -318,22 +319,16 @@ test("typing narrows the sections and leaves the recent ones out, so a model is 
   assert.equal(tiny.providerID, "ollama")
 })
 
-test("a paid place with many models is one line until something is typed", () => {
-  const crowd = { id: "crowd", name: "Crowd", models: Object.fromEntries("abcdefgh".split("").map((id) => [`c-${id}`, model(`c-${id}`, 131072, undefined)])) }
-  const few = { id: "few", name: "Few", models: Object.fromEntries("abcde".split("").map((id) => [`f-${id}`, model(`f-${id}`, 131072, undefined)])) }
-  const listed = pickModels([places[1], crowd, few], "deepthought/big", notes)
-  assert.deepEqual(drawn(pickLines(listed)), [
-    "Server · on your sign-in server, free", "deepthought/big", "deepthought/small",
-    "Crowd · paid, the chat is sent there", "8 models. Type a name to find one.",
-    // Five or fewer are no wall and are listed.
-    "Few · paid, the chat is sent there", "few/f-a", "few/f-b", "few/f-c", "few/f-d", "few/f-e",
-  ])
+test("a paid place lists every model, however many, and the screen shows a part at a time", () => {
+  const crowd = { id: "crowd", name: "Crowd", models: Object.fromEntries(Array.from({ length: 131 }, (_, at) => [`c-${at}`, model(`c-${at}`, 131072, undefined)])) }
+  const listed = pickModels([places[1], crowd], "deepthought/big", notes)
+  const lines = pickLines(listed)
+  assert.deepEqual(drawn(lines).slice(0, 5), ["Server · on your sign-in server, free", "deepthought/big", "deepthought/small", "Crowd · paid, the chat is sent there", "crowd/c-0"])
+  assert.equal(lines.filter((line) => line.row?.providerID === "crowd").length, 131)
+  assert.equal(lines.some((line) => line.info), false)
   // Typed, its models are found like any other, and its name alone lists them all.
-  assert.deepEqual(drawn(pickLines(listed, [], "c-d")), ["Crowd · paid, the chat is sent there", "crowd/c-d"])
-  assert.equal(pickLines(listed, [], "crowd").filter((line) => line.row).length, 8)
-  // One of them that was used last is still among the recent ones.
-  assert.deepEqual(drawn(pickLines(listed, [{ providerID: "crowd", modelID: "c-h" }])).slice(0, 2), ["Recent", "recent crowd/c-h"])
-  // green-code's own place is never folded, however many models it has.
-  const large = pickModels([{ id: "ollama", name: "Here", models: Object.fromEntries("abcdefgh".split("").map((id) => [id, model(id, 1024)])) }])
-  assert.equal(pickLines(large).filter((line) => line.row).length, 8)
+  assert.deepEqual(drawn(pickLines(listed, [], "c-130")), ["Crowd · paid, the chat is sent there", "crowd/c-130"])
+  assert.equal(pickLines(listed, [], "crowd").filter((line) => line.row).length, 131)
+  // The list on the screen is a box of a size the eye takes in, not the length of the list.
+  assert.equal(listShown, 20)
 })

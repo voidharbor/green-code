@@ -344,7 +344,8 @@ def menu(folder, env):
             screen.stop()
 
 
-KEYS = {"up": b"\x1b[A", "down": b"\x1b[B", "right": b"\x1b[C", "left": b"\x1b[D", "tab": b"\t", "enter": b"\r", "esc": b"\x1b"}
+KEYS = {"up": b"\x1b[A", "down": b"\x1b[B", "right": b"\x1b[C", "left": b"\x1b[D", "tab": b"\t", "enter": b"\r", "esc": b"\x1b",
+        "end": b"\x1b[F", "home": b"\x1b[H"}
 
 
 def press(screen, name, times=1):
@@ -408,9 +409,9 @@ def pick(folder, env):
             "name": "Far Away", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": address, "apiKey": "none"},
             "models": {"far": entry("far", 200000)},
         }, "crowd": {
-            # A service with a long list, of the kind that once buried everything else.
+            # A service with a long list, of the kind that once filled a whole screen.
             "name": "Crowd", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": address, "apiKey": "none"},
-            "models": {f"crowd-{number}": entry(f"crowd-{number}", 131072) for number in range(1, 9)},
+            "models": {f"crowd-{number}": entry(f"crowd-{number}", 131072) for number in range(1, 41)},
         }},
     }))
     (folder / "tui-pick.json").write_text(json.dumps({
@@ -445,8 +446,19 @@ def pick(folder, env):
               far > near >= 0 and re.search(r"far +200K window", rows[far + 1]), shown)
         check("pick: before any pick there are no recent models", "Recent" not in shown, shown)
         crowd = next((at for at, row in enumerate(rows) if row.strip() == "Crowd · paid, the chat is sent there"), -1)
-        check("pick: a paid place with many models is one line that says how to find one",
-              crowd >= 0 and rows[crowd + 1].strip() == "8 models. Type a name to find one." and "crowd-3" not in shown, shown)
+        check("pick: a paid place with many models lists them, and the list says that there are more below",
+              crowd >= 0 and re.search(r"crowd-1 +128K window", rows[crowd + 1]) and re.search(r"↓ \d+ more", shown)
+              and "crowd-40" not in shown, shown)
+        check("pick: the two rows of choices are under the list all the same",
+              re.search(r"↓ \d+ more\n\n *Window ", shown), shown)
+        press(screen, "end")
+        shown = boxed(screen, title)
+        check("pick: the end key goes to the last model, and the list moves with the pointer",
+              re.search(r"❯ +crowd-40 +128K window", shown) and re.search(r"↑ \d+ more", shown) and not re.search(r"↓ \d+ more", shown), shown)
+        check("pick: and the choices have not moved away", re.search(r"crowd-40 .*\n\n *Window +\[★ 128K\]", shown), shown)
+        press(screen, "home")
+        shown = boxed(screen, title)
+        check("pick: the home key goes back to the first", re.search(r"❯ ● qwen4-2bit +★ ", shown), shown)
         check("pick: the window row has both windows, the model's own picked and starred", re.search(r"Window +64K +\[★ 128K\]", shown), shown)
         check("pick: the effort row has the levels, the default picked and starred", re.search(rf"Effort +{levels} +\[★ max\] +ultracode", shown), shown)
         check("pick: and under it what the picked level means", re.search(r"Effort .*\n +The default, used in every test", shown), shown)
@@ -501,10 +513,10 @@ def pick(folder, env):
         check("pick: and the window row says that the chat is sent there and paid there",
               "the chat is sent to Far Away and paid there" in shown, shown)
         press(screen, "esc")
-        screen.type("crowd-3")
+        screen.type("crowd-37")
         shown = boxed(screen, title)
-        check("pick: a model of the folded place is found by typing its name",
-              re.search(r"❯ +crowd-3 +128K window", shown) and "Type a name to find one" not in shown, shown)
+        check("pick: a model far down the list is found by typing its name",
+              re.search(r"❯ +crowd-37 +128K window", shown) and "crowd-1 " not in shown, shown)
         press(screen, "esc")
         screen.type("nemotron")
         shown = boxed(screen, title)
@@ -572,7 +584,7 @@ def pick(folder, env):
         marks = "● in use  ★ recommended"
         check("pick, large: the box is in the middle and no wider than the engine's lists",
               left >= 50 and whole[keys].find("↑↓ model") == left and whole[at].find(marks) + len(marks) <= left + 84, whole[at])
-        check("pick, large: it starts where the engine's lists start and is short", 12 <= at <= 16 and keys - at <= 30, f"title on row {at}, keys on row {keys}")
+        check("pick, large: it starts where the engine's lists start and is no taller than a box", 12 <= at <= 16 and keys - at <= 34, f"title on row {at}, keys on row {keys}")
         check("pick, large: the choices are right under the list",
               next(index for index, row in enumerate(rows) if re.search(r"Window +64K", row)) == len(rows) - 6, "\n".join(rows))
     finally:
