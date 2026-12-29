@@ -175,7 +175,7 @@ The setting applies to every way of starting green-code. A program that starts `
 
 `/models` opens one screen for the three things that decide how the model answers. The key for the model list and the **Model** row of `/config` open the same screen.
 
-- The list starts with **Recent**: the models you used last, newest first, each with the place it runs at. Below it every place where models run has a section of its own, under a line that says what the place is: green-code's own first (`Deep Thought · local models, free`), then any other (`Venice AI · leaves this computer, paid`). Each model has one line on what it is for. `★ recommended` marks the model green-code starts on, `●` the model in use.
+- The list starts with **Recent**: the models you used last, newest first, each with the place it runs at. Below it every place where models run has a section of its own, under a line that says what the place is: green-code's own first (`Deep Thought · on your sign-in server, free`, or `Local Ollama · on this computer, free` on the machine that runs the models), then any other (`Venice AI · paid, the chat is sent there`). A chat with a model of the server leaves your computer too: it goes to the server you signed in to. Each model has one line on what it is for. `★ recommended` marks the model green-code starts on, `●` the model in use.
 - **Window** shows the windows that model is offered in. The model's own window has the star.
 - **Effort** shows how much the model thinks first. `auto` has the star for every model: no effort was ever measured for one model against another, so the advice is to let the model decide.
 

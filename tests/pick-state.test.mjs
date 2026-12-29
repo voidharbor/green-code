@@ -199,49 +199,72 @@ test("the keys never give way to what the marks mean", () => {
 })
 
 const drawn = (lines) => lines.map((line) => (line.gap ? "" : line.head ?? `${line.recent ? "recent " : ""}${line.row.providerID}/${line.row.id}`))
+// Two places of green-code's own and one that is not.
+const places = [
+  { id: "paid", name: "Paid", models: { far: model("far", 200000, undefined) } },
+  { id: "deepthought", name: "Server", models: { big: model("big", 131072), "big-64k": model("big-64k", 65536), small: model("small", 65536) } },
+  { id: "ollama", name: "Here", models: { tiny: model("tiny", 32768) } },
+]
+const placed = pickModels(places, "deepthought/big", notes)
+const [serverBig, far, serverSmall, tiny] = placed
 
-test("with room for it, an empty line stands before every section but the first", () => {
-  const recent = [{ providerID: "home", modelID: "small" }]
-  assert.deepEqual(drawn(pickLines(rows, recent, "", ["home"], true)), [
-    "Recent", "recent home/small", "",
-    "Home · local models, free", "home/big", "home/small", "home/odd-64k", "",
-    "Away · leaves this computer, paid", "away/big",
-  ])
-  assert.equal(drawn(pickLines(rows, [], "small", ["home"], true))[0], "Home · local models, free")
+test("each place says by itself where a chat with its models goes", () => {
+  assert.equal(placeWords("ollama"), "on this computer, free")
+  // A chat with a model of the server leaves the computer too, so nothing here says "local".
+  assert.equal(placeWords("deepthought"), "on your sign-in server, free")
+  assert.equal(placeWords("venice"), "paid, the chat is sent there")
+  for (const id of ["ollama", "deepthought", "venice"]) assert.ok(!/local|stays/.test(placeWords(id)), id)
 })
 
 test("the list has a section for each place where models run, green-code's own first", () => {
-  const mixed = pickModels([providers[1], providers[0]], "home/big", notes)
-  assert.deepEqual(drawn(pickLines(mixed, [], "", ["home"])), [
-    "Home · local models, free", "home/big", "home/small", "home/odd-64k",
-    "Away · leaves this computer, paid", "away/big",
+  assert.deepEqual(placed.map((row) => `${row.providerID}/${row.id}`), ["deepthought/big", "paid/far", "deepthought/small", "ollama/tiny"])
+  assert.deepEqual(drawn(pickLines(placed)), [
+    "Server · on your sign-in server, free", "deepthought/big", "deepthought/small",
+    "Here · on this computer, free", "ollama/tiny",
+    "Paid · paid, the chat is sent there", "paid/far",
   ])
-  assert.equal(placeWords(true), "local models, free")
-  assert.equal(placeWords(false), "leaves this computer, paid")
+})
+
+test("with room for it, an empty line stands before every section but the first", () => {
+  const recent = [{ providerID: "deepthought", modelID: "small" }]
+  assert.deepEqual(drawn(pickLines(placed, recent, "", true)), [
+    "Recent", "recent deepthought/small", "",
+    "Server · on your sign-in server, free", "deepthought/big", "deepthought/small", "",
+    "Here · on this computer, free", "ollama/tiny", "",
+    "Paid · paid, the chat is sent there", "paid/far",
+  ])
+  assert.equal(drawn(pickLines(placed, [], "small", true))[0], "Server · on your sign-in server, free")
 })
 
 test("the models used last come first, newest first, each once, and only those that are offered", () => {
   const recent = [
-    { providerID: "away", modelID: "big" }, { providerID: "home", modelID: "big-64k" }, { providerID: "gone", modelID: "x" },
-    { providerID: "home", modelID: "big" }, { providerID: "home", modelID: "small" },
+    { providerID: "paid", modelID: "far" }, { providerID: "deepthought", modelID: "big-64k" }, { providerID: "gone", modelID: "x" },
+    { providerID: "deepthought", modelID: "big" }, { providerID: "ollama", modelID: "tiny" },
   ]
-  assert.deepEqual(drawn(pickLines(rows, recent, "", ["home"])).slice(0, 4), ["Recent", "recent away/big", "recent home/big", "recent home/small"])
+  assert.deepEqual(drawn(pickLines(placed, recent)).slice(0, 4), ["Recent", "recent paid/far", "recent deepthought/big", "recent ollama/tiny"])
   // A window of a model is that model, whichever of the two was used.
-  assert.equal(pickLines(rows, recent, "", ["home"])[2].row, big)
+  assert.equal(pickLines(placed, recent)[2].row, serverBig)
+  assert.equal(pickLines(placed, recent)[1].row, far)
 })
 
 test("no more than five recent models are shown, and none makes no section", () => {
-  const many = pickModels([{ id: "p", name: "P", models: Object.fromEntries("abcdefg".split("").map((id) => [id, model(id, 1024)])) }])
-  const recent = "gfedcba".split("").map((modelID) => ({ providerID: "p", modelID }))
-  assert.deepEqual(drawn(pickLines(many, recent, "", ["p"])).slice(0, 7), ["Recent", "recent p/g", "recent p/f", "recent p/e", "recent p/d", "recent p/c", "P · local models, free"])
-  assert.equal(drawn(pickLines(many, [], "", ["p"]))[0], "P · local models, free")
-  assert.equal(drawn(pickLines(many, undefined, "", ["p"]))[0], "P · local models, free")
+  const many = pickModels([{ id: "ollama", name: "P", models: Object.fromEntries("abcdefg".split("").map((id) => [id, model(id, 1024)])) }])
+  const recent = "gfedcba".split("").map((modelID) => ({ providerID: "ollama", modelID }))
+  assert.deepEqual(drawn(pickLines(many, recent)).slice(0, 7),
+    ["Recent", "recent ollama/g", "recent ollama/f", "recent ollama/e", "recent ollama/d", "recent ollama/c", "P · on this computer, free"])
+  assert.equal(drawn(pickLines(many, []))[0], "P · on this computer, free")
+  assert.equal(drawn(pickLines(many, undefined))[0], "P · on this computer, free")
 })
 
 test("typing narrows the sections and leaves the recent ones out, so a model is found once", () => {
-  const recent = [{ providerID: "away", modelID: "big" }]
-  assert.deepEqual(drawn(pickLines(rows, recent, "big", ["home"])), ["Home · local models, free", "home/big", "Away · leaves this computer, paid", "away/big"])
-  assert.deepEqual(drawn(pickLines(rows, recent, "small", ["home"])), ["Home · local models, free", "home/small"])
-  assert.deepEqual(pickLines(rows, recent, "nothing like it", ["home"]), [])
-  assert.deepEqual(pickLines([], recent, "", ["home"]), [])
+  const recent = [{ providerID: "paid", modelID: "far" }]
+  assert.deepEqual(drawn(pickLines(placed, recent, "far")), ["Paid · paid, the chat is sent there", "paid/far"])
+  assert.deepEqual(drawn(pickLines(placed, recent, "small")), ["Server · on your sign-in server, free", "deepthought/small"])
+  assert.deepEqual(drawn(pickLines(placed, recent, "i")), [
+    "Server · on your sign-in server, free", "deepthought/big", "deepthought/small", "Here · on this computer, free", "ollama/tiny", "Paid · paid, the chat is sent there", "paid/far",
+  ])
+  assert.deepEqual(pickLines(placed, recent, "nothing like it"), [])
+  assert.deepEqual(pickLines([], recent), [])
+  assert.equal(serverSmall.id, "small")
+  assert.equal(tiny.providerID, "ollama")
 })

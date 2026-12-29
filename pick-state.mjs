@@ -89,15 +89,18 @@ export function matching(rows, query) {
 
 const recentShown = 5
 
-// What a place where models run is, in a few plain words: green-code's own, or one that the chat
-// is sent to and that is paid.
-export const placeWords = (own) => (own ? "local models, free" : "leaves this computer, paid")
+// What a place where models run is, in a few plain words. Each line has to be true by itself:
+// a person picks here where their work goes. green-code has two places of its own, the computer
+// itself and the server a person signed in to, and a chat with a model of that server leaves the
+// computer too. Any other place is a service that is paid.
+export const ownPlaces = { ollama: "on this computer, free", deepthought: "on your sign-in server, free" }
+export const placeWords = (providerID) => ownPlaces[providerID] ?? "paid, the chat is sent there"
 
 // The list as it is drawn: first the models used last, then one section for each place where
-// models run, under a line that says what that place is. green-code's own places come first;
-// `ours` names them. `recent` is the engine's own list of the models used last, newest first.
-// What is typed narrows the sections and leaves the recent ones out, so a model is found once.
-export function pickLines(rows, recent = [], query = "", ours = [], gaps = false) {
+// models run, under a line that says what that place is. green-code's own places come first.
+// `recent` is the engine's own list of the models used last, newest first. What is typed
+// narrows the sections and leaves the recent ones out, so a model is found once.
+export function pickLines(rows, recent = [], query = "", gaps = false) {
   const lines = []
   // With `gaps` an empty line stands before every section but the first.
   const head = (text) => {
@@ -116,12 +119,12 @@ export function pickLines(rows, recent = [], query = "", ours = [], gaps = false
     }
   }
   const found = matching(rows, query)
-  const own = (id) => ours.includes(id)
+  const own = (id) => id in ownPlaces
   // Stable: places of one kind stay in the order they were given.
   const places = [...new Set(found.map((row) => row.providerID))].sort((a, b) => Number(own(b)) - Number(own(a)))
   for (const id of places) {
     const section = found.filter((row) => row.providerID === id)
-    head(`${section[0].provider} · ${placeWords(own(id))}`)
+    head(`${section[0].provider} · ${placeWords(id)}`)
     for (const row of section) lines.push({ row, recent: false })
   }
   return lines

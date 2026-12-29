@@ -410,9 +410,9 @@ def pick(folder, env):
         check("pick: a model without a note shows its window", re.search(r"bare +32K window", shown), shown)
         rows = shown.splitlines()
         near, far = (next((at for at, row in enumerate(rows) if row.strip() == head), -1)
-                     for head in ("Stand-in · local models, free", "Far Away · leaves this computer, paid"))
-        check("pick: green-code's own models are a section, named as local and free", near >= 0 and "qwen4-2bit" in rows[near + 1], shown)
-        check("pick: another place's models are a section after it, named as leaving the computer and paid",
+                     for head in ("Stand-in · on your sign-in server, free", "Far Away · paid, the chat is sent there"))
+        check("pick: green-code's own models are a section that says where they run", near >= 0 and "qwen4-2bit" in rows[near + 1], shown)
+        check("pick: another place's models are a section after it, named as paid and sent there",
               far > near >= 0 and re.search(r"far +200K window", rows[far + 1]), shown)
         check("pick: before any pick there are no recent models", "Recent" not in shown, shown)
         check("pick: the window row has both windows, the model's own picked and starred", re.search(r"Window +64K +\[★ 128K\]", shown), shown)
@@ -436,7 +436,7 @@ def pick(folder, env):
         recent = next((at for at, row in enumerate(rows) if row.strip() == "Recent"), -1)
         check("pick: the model used last is first, under its own heading, and its line says where it runs",
               recent >= 0 and re.search(r"❯ ● ornith-2bit +Stand-in · ", rows[recent + 1])
-              and recent < next(at for at, row in enumerate(rows) if "local models, free" in row), screen.shown())
+              and recent < next(at for at, row in enumerate(rows) if "on your sign-in server, free" in row), screen.shown())
         press(screen, "down")
         press(screen, "left")
         press(screen, "tab")
@@ -457,13 +457,13 @@ def pick(folder, env):
         screen.type("orn")
         shown = screen.shown()
         check("pick: typing narrows the list", "ornith-2bit" in shown and "bare" not in shown and "qwen4-2bit" not in shown, shown)
-        check("pick: a model that is searched for is found once, under its place", "Recent" not in shown and "local models, free" in shown, shown)
+        check("pick: a model that is searched for is found once, under its place", "Recent" not in shown and "on your sign-in server, free" in shown, shown)
         press(screen, "esc")
         check("pick: escape clears what was typed", "bare" in screen.shown() and title in screen.shown(), screen.shown())
         screen.type("far")
         shown = screen.shown()
         check("pick: the search finds a model of another place, under that place",
-              re.search(r"❯ +far +200K window", shown) and "leaves this computer, paid" in shown and "local models" not in shown, shown)
+              re.search(r"❯ +far +200K window", shown) and "paid, the chat is sent there" in shown and "sign-in server" not in shown, shown)
         check("pick: and the window row says that the chat is sent there and paid there",
               "Runs at Far Away: the chat is sent there and paid there." in shown, shown)
         press(screen, "esc")

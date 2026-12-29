@@ -376,15 +376,15 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
   // among those and in the section of the place it runs at.
   const recent = [...(store.model.recent?.() ?? [])]
   // An empty line before each section, as long as the whole list still fits with them.
-  const airy = () => pickLines(rows, recent, "", local, true).length <= height()
-  const lines = createMemo(() => pickLines(rows, recent, query(), local, airy()) as PickLine[])
+  const airy = () => pickLines(rows, recent, "", true).length <= height()
+  const lines = createMemo(() => pickLines(rows, recent, query(), airy()) as PickLine[])
   // The pointer goes from model to model. The lines that name a section are passed over.
   const stops = createMemo(() => lines().flatMap((line, index) => (line.row ? [index] : [])))
   const pointer = () => move(at(), 0, stops().length)
   const pointed = () => stops()[pointer()]
   const row = () => lines()[pointed()]?.row
   const stopOf = (wanted: PickRow | undefined) => Math.max(0, stops().findIndex((index) => lines()[index].row === wanted))
-  const listRows = () => Math.min(pickLines(rows, recent, "", local, airy()).length, height())
+  const listRows = () => Math.min(pickLines(rows, recent, "", airy()).length, height())
   const view = createMemo((before: { start: number }) =>
     windowOf(pointed() ?? 0, lines().length, listRows(), before.start), { start: 0 })
   setAt(stopOf(used ? rows[used.at] : undefined))
