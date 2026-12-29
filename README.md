@@ -292,13 +292,16 @@ The guard cannot make a job succeed. It turns a run that would go on for an hour
 
 | Effort | What it does |
 |---|---|
-| `auto` | The model decides how long to think. This is also what happens when you pick nothing. |
-| `fast` | No thinking. The answer starts at once. Good for small edits and quick questions, worse on a hard problem. |
-| `ultracode` | Thinks like `auto` and may also ask Claude for advice. It is only there when you are signed in to a server and Claude Code is installed, see "ultracode" below. |
+| `low` | No thinking. The answer starts at once. Good for small edits and quick questions, worse on a hard problem. |
+| `medium` | A short think first. |
+| `high` | A short think, like `medium`. The model does not tell the two apart. |
+| `xhigh` | Usually a longer think. |
+| `max` | The model decides how long to think, which is about as long as with `xhigh`. This is the default, also when you pick nothing, and every test was run with it. |
+| `ultracode` | Thinks like `max` and may also ask Claude for advice. It is only there when you are signed in to a server and Claude Code is installed, see "ultracode" below. |
 
-These models have no dependable step between `auto` and `fast`, which is why there is none in the list. Measured on `qwen4-2bit`: asked for `minimal` it does exactly what it does for `low`; `low` thinks a little less than `high` on some problems and the same on others; sending nothing, which is `auto`, is the same as `high`. `medium` and every name above `high` end in a server error.
+This was measured on the real model, with three runs for each level.
 
-`green-code run --variant fast "..."` does the same for a single request.
+`green-code run --variant low "..."` does the same for a single request. `fast` and `auto` are old names that still work on the command line: `--variant fast` means `low`, and `--variant auto` means `max`.
 
 ## ultracode
 
