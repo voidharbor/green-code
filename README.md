@@ -177,7 +177,7 @@ The setting applies to every way of starting green-code. A program that starts `
 
 - The list starts with **Recent**: the models you used last, newest first, each with the place it runs at. Below it every place where models run has a section of its own, under a line that says what the place is: green-code's own first (`Deep Thought · on your sign-in server, free`, or `Local Ollama · on this computer, free` on the machine that runs the models), then any other (`Venice AI · paid, the chat is sent there`). A chat with a model of the server leaves your computer too: it goes to the server you signed in to. Each of green-code's own models has one line on what it is for. A paid place with more than five models is one line with their count until you type: a service can offer a hundred, and they would bury the few you use. One that you used is still under **Recent**. `★` marks the model green-code starts on, `●` the model in use.
 - **Window** shows the windows that model is offered in. The model's own window has the star.
-- **Effort** shows how much the model thinks first. `max` has the star for every model: it is the default, the model decides how long to think, and every test was run with it. A level that does not work on the model under the pointer has a `✗`, and the row under the levels says what is known about that model's effort.
+- **Effort** shows how much the model thinks first. `max` has the star for every model: it is the default, the model decides how long to think, and every test was run with it. The row under the levels says what is known about the effort of the model under the pointer, and a level that does not work on it would have a `✗`.
 
 Up and down move through the models, and the two rows below follow. They show what is recommended for the model under the pointer, or what is in use when it is the model in use. Left and right change the window, Tab changes the effort, and typing narrows the sections; the recent ones are left out then, so a model is found once. Typing the name of a place lists all of its models. Enter takes all three at once. Esc leaves everything as it was. With a model of another place under the pointer, the Window row says that the chat is sent there and paid there.
 
@@ -299,7 +299,7 @@ The guard cannot make a job succeed. It turns a run that would go on for an hour
 | `max` | The model decides how long to think, which is about as long as with `xhigh`. This is the default, also when you pick nothing, and every test was run with it. |
 | `ultracode` | Thinks like `max` and may also ask Claude for advice. It is only there when you are signed in to a server and Claude Code is installed, see "ultracode" below. |
 
-This was measured on the default model, `qwen4-2bit`, with three runs for each level. Two models differ, and the screen says so where you pick: `nemotron-bolt` does not think at any level, and on `qwen4-3bit-gsq` the level `low` does not work yet.
+This was measured on the default model, `qwen4-2bit`, with three runs for each level. One model differs, and the screen says so where you pick: `nemotron-bolt` does not think at any level.
 
 `green-code run --variant low "..."` does the same for a single request. `fast` and `auto` are old names that still work on the command line: `--variant fast` means `low`, and `--variant auto` means `max`.
 

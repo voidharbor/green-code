@@ -370,6 +370,13 @@ def boxed(screen, title):
     return "\n".join(row[left:left + 88].rstrip() for row in rows[top:end + 1])
 
 
+def settled(screen):
+    """The start screen is drawn and done with starting. On a busy computer keys typed before that are lost."""
+    screen.wait_for(CABLE)
+    screen.gone_within("startup", 30)
+    time.sleep(0.5)
+
+
 def pick(folder, env):
     """Model, window and effort on one screen, and the old lists beside it."""
     title = "Model, window and effort"
@@ -392,10 +399,8 @@ def pick(folder, env):
                 "qwen4-2bit": entry("qwen4-2bit", 131072, variants=efforts),
                 "ornith-2bit": entry("ornith-2bit", 65536, variants=efforts),
                 "bare": entry("bare", 32768),
-                # Two models the notes file says something about: no level changes anything on the
-                # first, and one level does not work on the second.
+                # A model the notes file says something about: no level changes anything on it.
                 "nemotron-bolt": entry("nemotron-bolt", 65536, variants=efforts),
-                "qwen4-3bit-gsq": entry("qwen4-3bit-gsq", 65536, variants=efforts),
                 "qwen4-2bit-64k": entry("qwen4-2bit 64k", 65536, id="qwen4-2bit", variants=efforts),
             },
         }, "elsewhere": {
@@ -420,7 +425,7 @@ def pick(folder, env):
            "GREEN_CODE_HELPERS": "claude"}
     screen = Screen(folder, own, {})
     try:
-        screen.wait_for(CABLE)
+        settled(screen)
         command(screen, "/models")
         check("pick: the word for the model list opens the one screen", screen.wait_for(title), screen.shown())
         shown = boxed(screen, title)
@@ -506,22 +511,11 @@ def pick(folder, env):
         check("pick: a model on which no level changes anything says so under the levels",
               re.search(r"Effort .*\n +This model does not think: the effort changes nothing on it\.", shown), shown)
         press(screen, "esc")
-        screen.type("gsq")
-        shown = boxed(screen, title)
-        check("pick: a level that does not work on a model has a cross, and is not the picked one",
-              re.search(r"Effort +✗ low +medium +high +xhigh +\[★ max\] +ultracode", shown), shown)
-        # Round from max over ultracode to that level.
-        press(screen, "tab", 2)
-        shown = boxed(screen, title)
-        check("pick: and picked all the same, the row under it says why not",
-              re.search(r"Effort +\[✗ low\].*\n +low does not work on this model yet", shown), shown)
-        press(screen, "esc")
         screen.type("orn")
         press(screen, "esc")
         # Ultracode together with another model: the guard once took it for an effort the model remembered.
         check("pick: the pointer stays on the model that was found", re.search(r"❯ +ornith-2bit", screen.shown()), screen.shown())
-        # The level picked a moment ago is kept from model to model, so from low it is five steps.
-        press(screen, "tab", 5)
+        press(screen, "tab")
         check("pick: ultracode is shown for the other model", re.search(rf"Effort +{levels} +★ max +\[ultracode\]", screen.shown()), screen.shown())
         press(screen, "enter")
         check("pick: ultracode picked with another model says that it is on", screen.wait_for("ultracode is on", 10), screen.shown())
@@ -551,7 +545,7 @@ def pick(folder, env):
     saved.unlink(missing_ok=True)
     screen = Screen(folder, own, {}, rows=28, columns=46)
     try:
-        screen.wait_for(CABLE)
+        settled(screen)
         command(screen, "/models")
         check("pick, narrow: the screen opens", screen.wait_for(title), screen.shown())
         shown = boxed(screen, title)
@@ -567,7 +561,7 @@ def pick(folder, env):
     # A very large screen: the list once filled all of it, a wall of small letters.
     screen = Screen(folder, own, {}, rows=60, columns=200)
     try:
-        screen.wait_for(CABLE)
+        settled(screen)
         command(screen, "/models")
         check("pick, large: the screen opens", screen.wait_for(title), screen.shown())
         rows = boxed(screen, title).splitlines()

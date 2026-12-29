@@ -1,6 +1,6 @@
 {
   "qwen4-2bit": {"note": "Best at coding: 15 of 18 test jobs, 128 tok/s."},
-  "qwen4-3bit-gsq": {"note": "New and not tested yet. 122 tok/s.", "effort": "low does not work on this model yet: it thinks anyway, into the answer.", "avoid": ["low"]},
+  "qwen4-3bit-gsq": {"note": "New and not tested yet. 122 tok/s."},
   "qwen4-3bit": {"note": "15 of 18 test jobs, but three times slower."},
   "qwen4-3bit-abliterated": {"note": "13 of 18 test jobs. As slow as the 3-bit."},
   "ornith-2bit": {"note": "The fastest writer. 9 of 18 test jobs."},
