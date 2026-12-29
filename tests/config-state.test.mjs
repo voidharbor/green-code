@@ -4,6 +4,7 @@ import {
   clean,
   createEffortWatch,
   createHostedWatch,
+  createRenameWatch,
   effortChoices,
   fit,
   hintRow,
@@ -171,11 +172,11 @@ test("effortChoices offers the levels in the order of the config, and max stands
   assert.deepEqual(choices.list, choices.values)
   assert.equal(choices.current, "max")
   assert.deepEqual(choices.notes, [
-    "No thinking first, the answer starts at once",
-    "A short think first",
-    "A longer think",
-    "Longer still",
-    "No limit: the model decides how long to think. The default.",
+    "No thinking. The answer starts at once.",
+    "A short think first.",
+    "A short think, like medium. This model does not tell the two apart.",
+    "Usually a longer think.",
+    "The model decides how long. About as long as xhigh. The default, and what every test was run with.",
     "Asks Claude. Text leaves this computer and uses your plan.",
   ])
   for (const level of choices.values) assert.equal(effortChoices(levels, level).current, level)
@@ -527,6 +528,72 @@ test("lastUsage reads the newest answer that has a size", () => {
   assert.equal(lastUsage([]), undefined)
   assert.equal(lastUsage([{ role: "assistant" }, { role: "user" }]), undefined)
   assert.equal(lastUsage(undefined), undefined)
+})
+
+// Only what differs from a quiet start screen of a model with the new levels is written down.
+function renaming(remembered) {
+  const watch = createRenameWatch(remembered)
+  let now = { chat: "", model: "a", effort: undefined, offered: Object.keys(levels), list: false, loaded: true, last: undefined }
+  return (change) => {
+    now = { ...now, ...change }
+    return watch.look({ ...now, lastEffort: () => now.last })
+  }
+}
+
+test("a remembered fast becomes low, with one message for all models", () => {
+  const see = renaming({ a: "fast", b: "fast", c: "medium" })
+  assert.equal(see({}), "tell")
+  // The program read its file late and has put the old word back.
+  assert.equal(see({}), "step")
+  assert.equal(see({ effort: "low" }), undefined)
+  assert.equal(see({ model: "b", effort: undefined }), "step")
+  assert.equal(see({ effort: "low" }), undefined)
+  assert.equal(see({ model: "c", effort: undefined }), undefined)
+})
+
+test("nothing picked stays when it is the person's own pick", () => {
+  const see = renaming({ a: "fast" })
+  see({})
+  see({ effort: "low" })
+  see({ effort: "ultracode" })
+  assert.equal(see({ effort: undefined }), undefined)
+})
+
+test("only a remembered fast on a model that has low in its place is changed", () => {
+  for (const remembered of [{}, undefined, { a: "auto" }, { a: "default" }, { b: "fast" }]) assert.equal(renaming(remembered)({}), undefined)
+  assert.equal(renaming({ a: "fast" })({ offered: ["auto", "fast", "ultracode"] }), undefined)
+  assert.equal(renaming({ a: "fast" })({ offered: ["low", "medium", "high", "auto", "fast"] }), undefined)
+  assert.equal(renaming({ a: "fast" })({ offered: [] }), undefined)
+})
+
+test("a remembered fast waits until a list is closed, and for what was picked there", () => {
+  const see = renaming({ a: "fast", b: "fast" })
+  assert.equal(see({ list: true }), undefined)
+  assert.equal(see({ list: false }), "tell")
+  see({ effort: "low" })
+  assert.equal(see({ list: true, model: "b", effort: undefined }), undefined)
+  assert.equal(see({ effort: "max" }), undefined)
+  assert.equal(see({ list: false }), undefined)
+  assert.equal(see({ effort: undefined }), undefined)
+})
+
+test("an old chat whose last message had fast goes on with low, each time it is opened", () => {
+  const see = renaming({})
+  see({ effort: "medium" })
+  assert.equal(see({ chat: "old", loaded: false }), undefined)
+  assert.equal(see({ loaded: true, last: "fast", effort: undefined }), "tell")
+  assert.equal(see({ effort: "low" }), undefined)
+  // The last message is still the old one, but by now the effort is the person's.
+  assert.equal(see({ effort: undefined }), undefined)
+  see({ chat: "", last: undefined, effort: "high" })
+  assert.equal(see({ chat: "old", last: "fast", effort: undefined }), "step")
+})
+
+test("an old chat with another effort takes the place of a remembered fast", () => {
+  const see = renaming({ a: "fast" })
+  assert.equal(see({ chat: "old", loaded: false }), undefined)
+  assert.equal(see({ loaded: true, last: "auto" }), undefined)
+  assert.equal(see({ chat: "", last: undefined }), undefined)
 })
 
 test("a model that is not ours is told once, each time the person arrives at its provider", () => {

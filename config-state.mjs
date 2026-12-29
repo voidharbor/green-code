@@ -115,13 +115,17 @@ export function hintRow(pieces, max) {
   return fit(shown.join(" · "), max)
 }
 
-// The names auto and fast are from before there were five levels. A config may still have them.
+// The levels of green-code's own models. What is said here was measured on the real model.
+const levelNotes = {
+  low: "No thinking. The answer starts at once.",
+  medium: "A short think first.",
+  high: "A short think, like medium. This model does not tell the two apart.",
+  xhigh: "Usually a longer think.",
+  max: "The model decides how long. About as long as xhigh. The default, and what every test was run with.",
+}
+
+// The names auto and fast are from before there were levels. A config may still have them.
 const effortNotes = {
-  low: "No thinking first, the answer starts at once",
-  medium: "A short think first",
-  high: "A longer think",
-  xhigh: "Longer still",
-  max: "No limit: the model decides how long to think. The default.",
   auto: "The model decides how long to think",
   fast: "No thinking first, the answer starts at once",
   default: "The model's own setting",
@@ -130,9 +134,8 @@ const effortNotes = {
 
 export const helperEffort = "ultracode"
 
-// Another provider's model can have the same names, with what that provider means by them. Its
-// "max" is something to ask for, while the one of green-code's own models sends nothing.
-const levels = ["low", "medium", "high", "xhigh", "max"]
+// Another provider's model can have levels of the same names, with what that provider means by
+// them. Its "max" is something to ask for, while the one of green-code's own models sends nothing.
 const hasLevels = (variants) => Boolean(variants?.max) && Object.keys(variants.max).length === 0
 
 // What a model offers as effort, for /effort and for the Effort row. With nothing picked the
@@ -150,7 +153,7 @@ export function effortChoices(variants, picked, helpersReady = true) {
     list,
     values,
     current: offered.includes(picked) ? picked : nothing,
-    notes: values.map((value) => (levels.includes(value) && !own ? "" : effortNotes[value] ?? "")),
+    notes: values.map((value) => (own ? levelNotes[value] : undefined) ?? effortNotes[value] ?? ""),
   }
 }
 
@@ -264,13 +267,13 @@ export function createRenameWatch(remembered) {
         if (!loaded) return
         seen = chat
         if (chat && lastEffort() === before) models.add(model)
+        else if (chat) models.delete(model)
       }
-      // From here on the effort is one that the program knows, and nothing picked is the person's own pick.
-      if (effort) return void models.delete(model)
+      // From here on nothing picked is the person's own pick.
+      if (effort) models.delete(model)
       // A list or menu that is open may be about to set the effort, and it covers the message.
       if (list || !models.has(model) || !offered.includes(now) || offered.includes(before)) return
-      // Not forgotten yet: the program may read its file later than this, and the box shows then
-      // that nothing is picked again.
+      // Not forgotten before the box shows an effort: the program may read its file only after this.
       if (told) return "step"
       told = true
       return "tell"
