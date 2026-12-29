@@ -359,6 +359,17 @@ def command(screen, word):
     press(screen, "enter")
 
 
+def boxed(screen, title):
+    """What the picker's box shows, without the screen around it: from its title to its keys."""
+    rows = screen.shown().splitlines()
+    top = next((at for at, row in enumerate(rows) if title in row), None)
+    if top is None:
+        return ""
+    end = next((at for at in range(len(rows) - 1, top, -1) if re.search(r"enter to use|one moment", rows[at])), len(rows) - 1)
+    left = max(0, rows[top].find(title) - 2)
+    return "\n".join(row[left:left + 88].rstrip() for row in rows[top:end + 1])
+
+
 def pick(folder, env):
     """Model, window and effort on one screen, and the old lists beside it."""
     title = "Model, window and effort"
@@ -371,7 +382,7 @@ def pick(folder, env):
 
     # Named like green-code's own provider, or every pick would bring the word about a hosted model.
     (folder / "opencode-pick.json").write_text(json.dumps({
-        "$schema": "https://opencode.ai/config.json", "enabled_providers": ["deepthought", "elsewhere"], "model": "deepthought/qwen4-2bit",
+        "$schema": "https://opencode.ai/config.json", "enabled_providers": ["deepthought", "elsewhere", "crowd"], "model": "deepthought/qwen4-2bit",
         "small_model": "deepthought/qwen4-2bit", "share": "disabled", "autoupdate": False,
         "provider": {"deepthought": {
             "name": "Stand-in", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": address, "apiKey": "none"},
@@ -385,6 +396,10 @@ def pick(folder, env):
             # A place that is not green-code's own: its models leave the computer and are paid.
             "name": "Far Away", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": address, "apiKey": "none"},
             "models": {"far": entry("far", 200000)},
+        }, "crowd": {
+            # A service with a long list, of the kind that once buried everything else.
+            "name": "Crowd", "npm": "@ai-sdk/openai-compatible", "options": {"baseURL": address, "apiKey": "none"},
+            "models": {f"crowd-{number}": entry(f"crowd-{number}", 131072) for number in range(1, 9)},
         }},
     }))
     (folder / "tui-pick.json").write_text(json.dumps({
@@ -402,9 +417,12 @@ def pick(folder, env):
         screen.wait_for(CABLE)
         command(screen, "/models")
         check("pick: the word for the model list opens the one screen", screen.wait_for(title), screen.shown())
-        shown = screen.shown()
-        first = screen.row_with("★ recommended")
-        check("pick: the model green-code starts on is first, in use and recommended", re.search(r"❯ ● qwen4-2bit +★ recommended", first), shown)
+        shown = boxed(screen, title)
+        first = screen.row_with("❯ ● qwen4-2bit")
+        check("pick: the model green-code starts on is first, in use and starred", re.search(r"❯ ● qwen4-2bit +★ ", first), shown)
+        title_row = screen.row_with(title)
+        check("pick: the screen is a box in the middle, not the whole screen",
+              "▔" not in shown and len(title_row) - len(title_row.lstrip()) >= 10 and "● in use  ★ recommended" in title_row, shown)
         check("pick: with what it is for", notes["qwen4-2bit"]["note"] in first, first)
         check("pick: a window is no row of the list", not re.search(r"qwen4-2bit 64k|qwen4-2bit-64k", shown), shown)
         check("pick: a model without a note shows its window", re.search(r"bare +32K window", shown), shown)
@@ -415,13 +433,16 @@ def pick(folder, env):
         check("pick: another place's models are a section after it, named as paid and sent there",
               far > near >= 0 and re.search(r"far +200K window", rows[far + 1]), shown)
         check("pick: before any pick there are no recent models", "Recent" not in shown, shown)
+        crowd = next((at for at, row in enumerate(rows) if row.strip() == "Crowd · paid, the chat is sent there"), -1)
+        check("pick: a paid place with many models is one line that says how to find one",
+              crowd >= 0 and rows[crowd + 1].strip() == "8 models. Type a name to find one." and "crowd-3" not in shown, shown)
         check("pick: the window row has both windows, the model's own picked and starred", re.search(r"Window +64K +\[★ 128K\]", shown), shown)
         check("pick: the effort row lets the model decide", re.search(r"Effort +\[★ auto\] +fast +ultracode", shown), shown)
 
         press(screen, "down")
-        shown = screen.shown()
+        shown = boxed(screen, title)
         check("pick: another model brings its own window", re.search(r"❯ +ornith-2bit", shown) and re.search(r"Window +\[★ 64K\]", shown), shown)
-        check("pick: and says that it is the only one", "The one window this model is offered in." in shown, shown)
+        check("pick: and the row says how large it is", re.search(r"Window +\[★ 64K\] +65,536 tokens", shown), shown)
         press(screen, "enter")
         check("pick: enter closes the screen", screen.gone_within(title), screen.shown())
         check("pick: and says what is in use", screen.wait_for("ornith-2bit · 64K · auto.", 10), screen.shown())
@@ -432,15 +453,15 @@ def pick(folder, env):
         command(screen, "/models")
         check("pick: the screen opens again after a pick", screen.wait_for(title) and "Select model" not in screen.shown(), screen.shown())
         check("pick: the pointer is on the model in use", re.search(r"❯ ● ornith-2bit", screen.shown()), screen.shown())
-        rows = screen.shown().splitlines()
+        rows = boxed(screen, title).splitlines()
         recent = next((at for at, row in enumerate(rows) if row.strip() == "Recent"), -1)
         check("pick: the model used last is first, under its own heading, and its line says where it runs",
-              recent >= 0 and re.search(r"❯ ● ornith-2bit +Stand-in · ", rows[recent + 1])
+              recent >= 0 and re.search(r"❯ ● ornith-2bit +Stand-in$", rows[recent + 1])
               and recent < next(at for at, row in enumerate(rows) if "on your sign-in server, free" in row), screen.shown())
         press(screen, "down")
         press(screen, "left")
         press(screen, "tab")
-        shown = screen.shown()
+        shown = boxed(screen, title)
         check("pick: left and right change the window", re.search(r"Window +\[64K\] +★ 128K", shown), shown)
         check("pick: tab changes the effort", re.search(r"Effort +★ auto +\[fast\] +ultracode", shown), shown)
         press(screen, "enter")
@@ -455,17 +476,22 @@ def pick(folder, env):
         screen.wait_for(title)
         check("pick: the window in use is the one picked", re.search(r"Window +\[64K\] +★ 128K", screen.shown()), screen.shown())
         screen.type("orn")
-        shown = screen.shown()
+        shown = boxed(screen, title)
         check("pick: typing narrows the list", "ornith-2bit" in shown and "bare" not in shown and "qwen4-2bit" not in shown, shown)
         check("pick: a model that is searched for is found once, under its place", "Recent" not in shown and "on your sign-in server, free" in shown, shown)
         press(screen, "esc")
         check("pick: escape clears what was typed", "bare" in screen.shown() and title in screen.shown(), screen.shown())
         screen.type("far")
-        shown = screen.shown()
+        shown = boxed(screen, title)
         check("pick: the search finds a model of another place, under that place",
               re.search(r"❯ +far +200K window", shown) and "paid, the chat is sent there" in shown and "sign-in server" not in shown, shown)
         check("pick: and the window row says that the chat is sent there and paid there",
-              "Runs at Far Away: the chat is sent there and paid there." in shown, shown)
+              "the chat is sent to Far Away and paid there" in shown, shown)
+        press(screen, "esc")
+        screen.type("crowd-3")
+        shown = boxed(screen, title)
+        check("pick: a model of the folded place is found by typing its name",
+              re.search(r"❯ +crowd-3 +128K window", shown) and "Type a name to find one" not in shown, shown)
         press(screen, "esc")
         screen.type("orn")
         press(screen, "esc")
@@ -504,13 +530,33 @@ def pick(folder, env):
         screen.wait_for(CABLE)
         command(screen, "/models")
         check("pick, narrow: the screen opens", screen.wait_for(title), screen.shown())
-        shown = screen.shown()
+        shown = boxed(screen, title)
         check("pick, narrow: every model is listed", all(name in shown for name in ("qwen4-2bit", "ornith-2bit", "bare")), shown)
         note = notes["qwen4-2bit"]["note"]
         check("pick, narrow: what the model is for is under the list, whole",
-              note in re.sub(r"\s+", " ", shown) and not screen.row_with("★ recommended").endswith("…"), shown)
+              note in re.sub(r"\s+", " ", shown) and not screen.row_with("tokens a second").endswith("…"), shown)
         check("pick, narrow: the keys have two rows",
-              re.search(r"^  ↑↓ model · ←→ window · tab effort$", shown, re.M) and re.search(r"^  enter to use · esc to go back$", shown, re.M), shown)
+              re.search(r"^ +↑↓ model · ←→ window · tab effort$", shown, re.M) and re.search(r"^ +enter to use · esc to go back$", shown, re.M), shown)
+    finally:
+        screen.stop()
+
+    # A very large screen: the list once filled all of it, a wall of small letters.
+    screen = Screen(folder, own, {}, rows=60, columns=200)
+    try:
+        screen.wait_for(CABLE)
+        command(screen, "/models")
+        check("pick, large: the screen opens", screen.wait_for(title), screen.shown())
+        rows = boxed(screen, title).splitlines()
+        whole = screen.shown().splitlines()
+        at = next(index for index, row in enumerate(whole) if title in row)
+        keys = next(index for index, row in enumerate(whole) if "↑↓ model" in row)
+        left = whole[at].find(title)
+        marks = "● in use  ★ recommended"
+        check("pick, large: the box is in the middle and no wider than the engine's lists",
+              left >= 50 and whole[keys].find("↑↓ model") == left and whole[at].find(marks) + len(marks) <= left + 84, whole[at])
+        check("pick, large: it starts where the engine's lists start and is short", 12 <= at <= 16 and keys - at <= 30, f"title on row {at}, keys on row {keys}")
+        check("pick, large: the choices are right under the list",
+              next(index for index, row in enumerate(rows) if re.search(r"Window +64K", row)) == len(rows) - 4, "\n".join(rows))
     finally:
         screen.stop()
 

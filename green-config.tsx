@@ -11,8 +11,8 @@ import {
 import { contextChoices, contextSummary, defaultModel } from "./context-state.mjs"
 import { lookFor, looks, mascotChoices, shortPath } from "./look-state.mjs"
 import {
-  effortFor, optionLines, optionText, parseNotes, pickHints, pickLines, pickModels, placeOf, recommendedEffort, stepIn, summary, windowFor,
-  windowName, wrapLines,
+  effortFor, optionCells, optionLines, optionText, parseNotes, pickHints, pickLines, pickMarks, pickModels, placeOf, recommendedEffort, stepIn,
+  summary, windowFor, windowName, wrapLines,
 } from "./pick-state.mjs"
 
 type Row = {
@@ -261,7 +261,7 @@ type EngineStore = {
   }
 }
 type PickRow = ReturnType<typeof pickModels>[number]
-type PickLine = { head?: string; gap?: boolean; row?: PickRow; recent?: boolean }
+type PickLine = { head?: string; gap?: boolean; info?: string; row?: PickRow; recent?: boolean }
 
 // The engine keeps the picked model and effort in a store that plugins are not handed. A dialog
 // is drawn within that store's reach, so it is among what the dialog can see (1.18.34).
@@ -333,15 +333,14 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
   const efforts = () => effortChoices(window()?.variants, undefined, helpersReady)
   const effort = () => effortFor(efforts(), wantedEffort(), isUsed(row()) ? usedEffort : undefined)
 
-  const mark = "★ recommended · "
   const hosted = (entry: PickRow | undefined) => Boolean(entry && !local.includes(entry.providerID))
+  // What a model is for, or its window when nobody has written that down.
   const about = (entry: PickRow) => {
     const own = entry.windows.find((window) => window.recommended)
     return entry.note || (own?.size === undefined ? "" : `${windowName(own.size)} window`)
   }
   // Among the models used last no line above says where a model runs, so its own line does.
   const where = (entry: PickRow) => entry.provider + (hosted(entry) ? ", paid" : "")
-  const aboutLine = (entry: PickRow) => (entry.recommended ? mark : "") + [where(entry), about(entry)].filter(Boolean).join(" · ")
   const windowsOf = (entry: PickRow | undefined, picked: PickRow["windows"][number] | undefined) =>
     (entry?.windows ?? []).filter((item) => item.size !== undefined).map((item) => ({
       text: windowName(item.size!), on: item === picked, star: item.recommended,
@@ -351,58 +350,58 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
   const levelsOf = (choices: ReturnType<typeof effortChoices>, picked: string | undefined) =>
     (choices?.values ?? []).map((value: string) => ({ text: value, on: value === picked, star: value === recommendedEffort(choices) }))
 
-  // On a narrow screen a row has no room for what the model is for. It is said under the list,
-  // and what a choice means goes on in the next row instead of being cut.
-  const wide = () => size().width >= 90
-  const optionRoom = () => size().width - 12
-  // The most rows each part needs for any model, so the rows below the list stay where they are
-  // while the pointer moves.
+  // A box in the middle of the screen, as wide as the engine's own lists at most. A screen can
+  // be very large, and a list that fills all of it is a wall of small letters.
+  const boxWide = () => Math.max(30, Math.min(88, size().width - 2))
+  const inner = () => boxWide() - 4
+  // In a narrow box a row has no room for what the model is for. It is said under the list.
+  const wide = () => boxWide() >= 72
+  const optionRoom = () => inner() - 8
+  // The most rows each part needs for any model, so the box keeps its size while the pointer moves.
   const windowRows = () => Math.max(1, ...rows.map((entry) => optionLines(windowsOf(entry, undefined), optionRoom()).length))
   const effortRows = () => Math.max(1, ...rows.map((entry) => optionLines(levelsOf(effortsOf(entry), undefined), optionRoom()).length))
-  const aboutNeed = () => Math.max(1, ...rows.map((entry) => wrapLines(aboutLine(entry), size().width - 4, 3).length))
-  // The line, the title, the search field and the empty rows around the list take 6, the empty
-  // row before the keys 1, the keys 2 on a narrow screen.
-  const roomFor = (about: number, window: number, effort: number) =>
-    size().height - 7 - (about + 1) - windowRows() - window - effortRows() - effort - 2
-  // A short screen keeps the list: then each meaning gets one row.
-  const short = () => !wide() && roomFor(aboutNeed(), 3, 2) < Math.min(rows.length, 4)
-  const aboutRows = () => (wide() ? 0 : short() ? Math.min(2, aboutNeed()) : aboutNeed())
-  const meaningRows = (most: number) => (wide() || short() ? 1 : most)
-  const hints = () => (busy() ? ["one moment…"] : pickHints(size().width - 4, query() !== "", !wide()))
-  const height = () => Math.max(2, wide()
-    ? size().height - 7 - windowRows() - effortRows() - 3
-    : roomFor(aboutRows(), meaningRows(3), meaningRows(2)))
+  const hints = () => (busy() ? ["one moment…"] : pickHints(query() !== "", !wide()))
+  // Every row that is not the list: the title, the search field, the two rows of choices, the
+  // keys and the empty rows between them. A narrow box adds what the model is for and what each
+  // choice means, on rows of their own.
+  const fixed = () => windowRows() + effortRows() + (wide() ? 8 : 14)
   // The models used last, as the engine's own list of them has it. A model may be drawn twice,
   // among those and in the section of the place it runs at.
   const recent = [...(store.model.recent?.() ?? [])]
-  // An empty line before each section, as long as the whole list still fits with them.
-  const airy = () => pickLines(rows, recent, "", true).length <= height()
-  const lines = createMemo(() => pickLines(rows, recent, query(), airy()) as PickLine[])
+  const lines = createMemo(() => pickLines(rows, recent, query(), true) as PickLine[])
   // The pointer goes from model to model. The lines that name a section are passed over.
   const stops = createMemo(() => lines().flatMap((line, index) => (line.row ? [index] : [])))
   const pointer = () => move(at(), 0, stops().length)
   const pointed = () => stops()[pointer()]
   const row = () => lines()[pointed()]?.row
   const stopOf = (wanted: PickRow | undefined) => Math.max(0, stops().findIndex((index) => lines()[index].row === wanted))
-  const listRows = () => Math.min(pickLines(rows, recent, "", airy()).length, height())
+  // As many rows as the list has before anything is typed, a dozen at least, and what the screen
+  // leaves at most. A search that finds more is moved through.
+  const listRows = () => Math.max(3, Math.min(Math.max(12, pickLines(rows, recent, "", true).length), size().height - 2 - fixed()))
+  const boxHigh = () => fixed() + listRows()
+  // Where the engine puts its own lists, a quarter down, or higher when the box needs the room.
+  const boxTop = () => Math.max(0, Math.min(Math.round(size().height / 4), size().height - boxHigh() - 1))
   const view = createMemo((before: { start: number }) =>
     windowOf(pointed() ?? 0, lines().length, listRows(), before.start), { start: 0 })
   setAt(stopOf(used ? rows[used.at] : undefined))
-  const nameWidth = () => Math.min(Math.max(8, ...rows.map((entry) => [...entry.name].length)) + 3, wide() ? 34 : size().width - 10)
+  const nameWidth = () => Math.min(Math.max(8, ...rows.filter((entry) => !hosted(entry)).map((entry) => [...entry.name].length)) + 2, wide() ? 30 : inner() - 6)
   const windowNote = () => {
     const picked = window()
     if (!row() || !picked) return ""
-    const words = [picked.size === undefined ? "" : `${picked.size.toLocaleString("en-US")} tokens.`]
-    if (hosted(row())) words.push(`Runs at ${row()!.provider}: the chat is sent there and paid there.`)
+    const words = [picked.size === undefined ? "" : `${picked.size.toLocaleString("en-US")} tokens`]
+    if (hosted(row())) words.push(`the chat is sent to ${row()!.provider} and paid there`)
     // The chat that is open moves with the pick, which /context never did.
-    if (isUsed(row()) && (picked.size ?? 0) < (used!.window.size ?? 0)) words.push("A longer chat is tidied up at once.")
-    if (row()!.windows.length === 1) words.push("The one window this model is offered in.")
-    else if (row()!.recommended) words.push(contextChoices(api.state).options.find((option) => option.value === picked.label)?.description ?? "")
-    return words.filter(Boolean).join(" ")
+    else if (isUsed(row()) && (picked.size ?? 0) < (used!.window.size ?? 0)) words.push("a longer chat is tidied up at once")
+    else if (row()!.windows.length > 1 && row()!.recommended) {
+      // The first sentence of what /context says about this window.
+      const said = contextChoices(api.state).options.find((option) => option.value === picked.label)?.description ?? ""
+      words.push(said.split(". ")[0].replace(/\.$/, ""))
+    }
+    return words.filter(Boolean).join(" · ")
   }
   const effortNote = () => {
     const choices = efforts()
-    return choices ? choices.notes[choices.values.indexOf(effort()!)] ?? "" : "This model has one effort."
+    return choices ? choices.notes[choices.values.indexOf(effort()!)] ?? "" : "this model has one effort"
   }
 
   const use = async () => {
@@ -493,70 +492,79 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
   const ModelRow = (rowProps: { line: PickLine; at: number }) => {
     const entry = () => rowProps.line.row!
     const lit = () => rowProps.at === pointed()
-    const said = () => (rowProps.line.recent ? [where(entry()), about(entry())].filter(Boolean).join(" · ") : about(entry()))
-    const room = () => size().width - 8 - nameWidth() - (entry().recommended ? mark.length : 0)
+    // The row under the pointer is a bar of the bright colour, as in the engine's own lists.
+    const ink = (plain: string) => (lit() ? theme().background : plain)
+    const said = () => (rowProps.line.recent ? where(entry()) : about(entry()))
+    const starred = () => entry().recommended && !rowProps.line.recent
     return (
-      <box flexDirection="row" height={1} flexShrink={0}>
-        <text width={4} flexShrink={0} fg={lit() ? theme().primary : theme().textMuted}>{lit() ? "  ❯ " : "    "}</text>
-        <text width={2} flexShrink={0} fg={theme().primary}>{isUsed(entry()) ? "● " : "  "}</text>
-        <text width={nameWidth()} flexShrink={0} fg={lit() ? theme().primary : theme().text} wrapMode="none">
-          {fit(entry().name, nameWidth() - 2)}
-        </text>
-        <Show when={wide()} fallback={<Show when={entry().recommended}><text fg={theme().accent}>{"★"}</text></Show>}>
-          <Show when={entry().recommended}><text fg={theme().accent} wrapMode="none">{mark}</text></Show>
-          <text fg={theme().textMuted} wrapMode="none">{fit(said(), room())}</text>
+      <box flexDirection="row" height={1} flexShrink={0} backgroundColor={lit() ? theme().primary : theme().backgroundPanel}>
+        <text width={2} flexShrink={0} fg={ink(theme().textMuted)}>{lit() ? "❯ " : "  "}</text>
+        <text width={2} flexShrink={0} fg={ink(theme().primary)}>{isUsed(entry()) ? "● " : "  "}</text>
+        <text width={nameWidth()} flexShrink={0} fg={ink(theme().text)} wrapMode="none">{fit(entry().name, nameWidth() - 2)}</text>
+        <text width={2} flexShrink={0} fg={ink(theme().secondary)}>{starred() ? "★ " : "  "}</text>
+        <Show when={wide()}>
+          <text fg={ink(theme().textMuted)} wrapMode="none">{fit(said(), inner() - 6 - nameWidth())}</text>
         </Show>
       </box>
     )
   }
-  // The line over a section: where its models run, and what that means.
+  // The line over a section, set apart as a bar: where its models run, and what that means.
   const Head = (headProps: { text: string }) => (
-    <text fg={theme().accent} flexShrink={0} wrapMode="none">{`  ${fit(headProps.text, size().width - 4)}`}</text>
-  )
-
-  const Options = (optionProps: { name: string; values: { text: string; on: boolean; star: boolean }[]; rows: number }) => (
-    <box flexDirection="row" height={optionProps.rows} flexShrink={0} paddingLeft={2}>
-      <text width={8} flexShrink={0} fg={theme().text} wrapMode="none">{optionProps.name}</text>
-      <box flexDirection="column" flexShrink={0} height={optionProps.rows}>
-        <Show when={optionProps.values.length > 0} fallback={<text fg={theme().textMuted} wrapMode="none">—</text>}>
-          <For each={optionLines(optionProps.values, optionRoom())}>
-            {(line) => (
-              <box flexDirection="row" height={1} flexShrink={0}>
-                <For each={line}>
-                  {(value) => (
-                    <text fg={value.on ? theme().primary : theme().textMuted} flexShrink={0} wrapMode="none">
-                      <Show when={value.on} fallback={optionText(value)}><b>{optionText(value)}</b></Show>
-                    </text>
-                  )}
-                </For>
-              </box>
-            )}
-          </For>
-        </Show>
-      </box>
+    <box height={1} flexShrink={0} backgroundColor={theme().backgroundElement}>
+      <text fg={theme().secondary} wrapMode="none"><b>{` ${fit(headProps.text, inner() - 2)}`}</b></text>
     </box>
   )
+  const Choices = (optionProps: { name: string; values: { text: string; on: boolean; star: boolean }[]; rows: number; means: string }) => {
+    const first = () => optionLines(optionProps.values, optionRoom())[0] ?? []
+    return (
+      <box flexDirection="row" height={optionProps.rows} flexShrink={0}>
+        <text width={8} flexShrink={0} fg={theme().text} wrapMode="none">{optionProps.name}</text>
+        <box flexDirection="column" flexShrink={0} height={optionProps.rows}>
+          <Show when={optionProps.values.length > 0} fallback={<text fg={theme().textMuted} wrapMode="none">{"—  "}</text>}>
+            <For each={optionLines(optionProps.values, optionRoom())}>
+              {(line) => (
+                <box flexDirection="row" height={1} flexShrink={0}>
+                  <For each={line}>
+                    {(value) => (
+                      <text fg={value.on ? theme().primary : theme().textMuted} flexShrink={0} wrapMode="none">
+                        <Show when={value.on} fallback={optionText(value)}><b>{optionText(value)}</b></Show>
+                      </text>
+                    )}
+                  </For>
+                </box>
+              )}
+            </For>
+          </Show>
+        </box>
+        {/* What the picked choice means, beside the choices where there is room. */}
+        <Show when={wide()}>
+          <text fg={theme().textMuted} wrapMode="none">{` ${fit(optionProps.means, optionRoom() - Math.max(3, optionCells(first())) - 1)}`}</text>
+        </Show>
+      </box>
+    )
+  }
   const Lines = (lineProps: { text: string; rows: number; indent: number }) => (
     <box height={lineProps.rows} flexShrink={0} flexDirection="column" paddingLeft={lineProps.indent}>
-      <Index each={wrapLines(lineProps.text, size().width - lineProps.indent - 2, lineProps.rows)}>
+      <Index each={wrapLines(lineProps.text, inner() - lineProps.indent, lineProps.rows)}>
         {(line) => <text fg={theme().textMuted} flexShrink={0} wrapMode="none">{line()}</text>}
       </Index>
     </box>
   )
   const More = (moreProps: { text: string }) => (
-    <text fg={theme().textMuted} flexShrink={0} wrapMode="none">{`      ${moreProps.text}`}</text>
+    <text fg={theme().textMuted} flexShrink={0} wrapMode="none">{`    ${moreProps.text}`}</text>
   )
 
   return (
-    // Over the whole screen, like the settings menu. See there for the whole rows.
-    <box position="absolute" alignSelf="center" top={-Math.round(size().height / 4)} width={size().width} height={size().height}
-      flexDirection="column" backgroundColor={theme().background}>
-      <text fg={theme().text} flexShrink={0} wrapMode="none">{"▔".repeat(size().width)}</text>
-      <box height={1} flexShrink={0} paddingLeft={2}>
+    // The engine's frame for a list starts a quarter down the screen. This box is placed from
+    // there, in whole rows (see the settings menu), and covers the frame's own first row.
+    <box position="absolute" alignSelf="center" top={boxTop() - Math.round(size().height / 4)} width={boxWide()} height={boxHigh()}
+      flexDirection="column" backgroundColor={theme().backgroundPanel} paddingLeft={2} paddingRight={2}>
+      <box flexDirection="row" justifyContent="space-between" height={1} flexShrink={0}>
         <text fg={theme().text} wrapMode="none"><b>Model, window and effort</b></text>
+        <text fg={theme().textMuted} wrapMode="none">{wide() ? pickMarks : "esc"}</text>
       </box>
       <box height={1} flexShrink={0} />
-      <box flexDirection="row" height={1} flexShrink={0} paddingLeft={2}>
+      <box flexDirection="row" height={1} flexShrink={0}>
         <text fg={theme().accent} width={2} flexShrink={0}>{"⌕"}</text>
         <Show when={query()} fallback={<text fg={theme().textMuted} wrapMode="none">Type to search the models…</text>}>
           <text fg={theme().text} wrapMode="none">{query()}</text>
@@ -568,31 +576,32 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
         <Show when={view().start > 0}><More text={`↑ ${view().start} more`} /></Show>
         <Index each={lines().slice(view().start, view().end)}>
           {(line, index) => (
-            <Show when={line().row} fallback={<Show when={line().head} fallback={<box height={1} flexShrink={0} />}><Head text={line().head!} /></Show>}>
+            <Show when={line().row} fallback={
+              <Show when={line().head} fallback={<More text={line().info ?? ""} />}><Head text={line().head!} /></Show>
+            }>
               <ModelRow line={line()} at={view().start + index} />
             </Show>
           )}
         </Index>
         <Show when={view().more > 0}><More text={`↓ ${view().more} more`} /></Show>
-        <Show when={stops().length === 0}>
-          <More text={fit(rows.length ? `No model has "${query()}" in its name or its note.` : "No models are listed.", size().width - 8)} />
+        <Show when={stops().length === 0 && query() !== ""}>
+          <More text={fit(`No model has "${query()}" in its name or its note.`, inner() - 4)} />
         </Show>
+        <Show when={rows.length === 0}><More text="No models are listed." /></Show>
       </box>
       <box height={1} flexShrink={0} />
       <Show when={!wide()}>
-        <Lines text={row() ? aboutLine(row()!) : ""} rows={aboutRows()} indent={2} />
+        <Lines text={row() ? [where(row()!), about(row()!)].filter(Boolean).join(" · ") : ""} rows={2} indent={0} />
         <box height={1} flexShrink={0} />
       </Show>
-      <Options name="Window" values={windowsOf(row(), window())} rows={windowRows()} />
-      <Lines text={windowNote()} rows={meaningRows(3)} indent={10} />
-      <Options name="Effort" values={levelsOf(efforts(), effort())} rows={effortRows()} />
-      <Lines text={effortNote()} rows={meaningRows(2)} indent={10} />
+      <Choices name="Window" values={windowsOf(row(), window())} rows={windowRows()} means={windowNote()} />
+      <Show when={!wide()}><Lines text={windowNote()} rows={1} indent={8} /></Show>
+      <Choices name="Effort" values={levelsOf(efforts(), effort())} rows={effortRows()} means={effortNote()} />
+      <Show when={!wide()}><Lines text={effortNote()} rows={1} indent={8} /></Show>
       <box height={1} flexShrink={0} />
       <Index each={problem() ? [problem()] : hints()}>
         {(line) => (
-          <text fg={problem() ? theme().error : theme().textMuted} flexShrink={0} wrapMode="none">
-            {`  ${fit(line(), size().width - 2)}`}
-          </text>
+          <text fg={problem() ? theme().error : theme().textMuted} flexShrink={0} wrapMode="none">{fit(line(), inner())}</text>
         )}
       </Index>
     </box>
@@ -1143,7 +1152,11 @@ export default {
           category: "Agent",
           slashName: "models",
           slashAliases: ["mo", "model"],
-          run: () => api.ui.dialog.replace(() => <Pick api={api} state={state} plain={plainList} />),
+          run: () => {
+            api.ui.dialog.replace(() => <Pick api={api} state={state} plain={plainList} />)
+            // The frame behind the box, as wide as the box at its widest.
+            api.ui.dialog.setSize("large")
+          },
         }],
       })
     }

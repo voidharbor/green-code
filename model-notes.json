@@ -1,8 +1,8 @@
 {
-  "qwen4-2bit": { "note": "Best at coding: 15 of 18 test jobs. About 128 tokens a second." },
-  "qwen4-3bit-gsq": { "note": "New, no test record yet. About 122 tokens a second." },
-  "qwen4-3bit": { "note": "15 of 18 test jobs, but about three times slower." },
-  "qwen4-3bit-abliterated": { "note": "13 of 18 test jobs. As slow as the 3-bit." },
-  "ornith-2bit": { "note": "The fastest writer. 9 of 18 test jobs." },
-  "nemotron-bolt": { "note": "For quick chat. 3 of 18 test jobs." }
+  "qwen4-2bit": {"note": "Best at coding: 15 of 18 test jobs, 128 tokens a second."},
+  "qwen4-3bit-gsq": {"note": "New and not tested yet. 122 tokens a second."},
+  "qwen4-3bit": {"note": "15 of 18 test jobs, but three times slower."},
+  "qwen4-3bit-abliterated": {"note": "13 of 18 test jobs. As slow as the 3-bit."},
+  "ornith-2bit": {"note": "The fastest writer. 9 of 18 test jobs."},
+  "nemotron-bolt": {"note": "For quick chat. 3 of 18 test jobs."}
 }

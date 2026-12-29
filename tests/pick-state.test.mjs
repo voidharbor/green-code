@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { effortChoices } from "../config-state.mjs"
 import {
-  effortFor, matching, optionLines, optionText, parseNotes, pickHints, pickLines, pickModels, placeOf, placeWords, recommendedEffort, stepIn,
-  summary, windowFor, windowName, wrapLines,
+  effortFor, matching, optionCells, optionLines, optionText, parseNotes, pickHints, pickLines, pickMarks, pickModels, placeOf, placeWords,
+  recommendedEffort, stepIn, summary, windowFor, windowName, wrapLines,
 } from "../pick-state.mjs"
 
 const efforts = { auto: {}, fast: {}, ultracode: {} }
@@ -190,15 +190,21 @@ test("a text goes on at the next word, and a cut one says so", () => {
   assert.deepEqual(wrapLines("  two   spaces  ", 20, 2), ["two spaces"])
 })
 
-test("the keys never give way to what the marks mean", () => {
-  const [all] = pickHints(120, false, false)
-  assert.equal(all, "↑↓ model · ←→ window · tab effort · enter to use · esc to go back · ● in use · ★ recommended")
-  assert.deepEqual(pickHints(70, false, false), ["↑↓ model · ←→ window · tab effort · enter to use · esc to go back"])
-  assert.deepEqual(pickHints(42, false, true), ["↑↓ model · ←→ window · tab effort", "enter to use · esc to go back"])
-  assert.deepEqual(pickHints(42, true, true)[1], "enter to use · esc to clear")
+test("the keys are one row, or two on a narrow screen", () => {
+  assert.deepEqual(pickHints(false, false), ["↑↓ model · ←→ window · tab effort · enter to use · esc to go back"])
+  assert.deepEqual(pickHints(false, true), ["↑↓ model · ←→ window · tab effort", "enter to use · esc to go back"])
+  assert.equal(pickHints(true, true)[1], "enter to use · esc to clear")
+  assert.equal(pickHints(true, false)[0].endsWith("esc to clear"), true)
+  assert.equal(pickMarks, "● in use  ★ recommended")
 })
 
-const drawn = (lines) => lines.map((line) => (line.gap ? "" : line.head ?? `${line.recent ? "recent " : ""}${line.row.providerID}/${line.row.id}`))
+test("the room the choices of a row take is counted with their brackets and stars", () => {
+  const values = [{ text: "64K", on: false, star: false }, { text: "128K", on: true, star: true }]
+  assert.equal(optionCells(values), " 64K  ".length + "[★ 128K] ".length)
+  assert.equal(optionCells([]), 0)
+})
+
+const drawn = (lines) => lines.map((line) => (line.gap ? "" : line.head ?? line.info ?? `${line.recent ? "recent " : ""}${line.row.providerID}/${line.row.id}`))
 // Two places of green-code's own and one that is not.
 const places = [
   { id: "paid", name: "Paid", models: { far: model("far", 200000, undefined) } },
@@ -267,4 +273,24 @@ test("typing narrows the sections and leaves the recent ones out, so a model is 
   assert.deepEqual(pickLines([], recent), [])
   assert.equal(serverSmall.id, "small")
   assert.equal(tiny.providerID, "ollama")
+})
+
+test("a paid place with many models is one line until something is typed", () => {
+  const crowd = { id: "crowd", name: "Crowd", models: Object.fromEntries("abcdefgh".split("").map((id) => [`c-${id}`, model(`c-${id}`, 131072, undefined)])) }
+  const few = { id: "few", name: "Few", models: Object.fromEntries("abcde".split("").map((id) => [`f-${id}`, model(`f-${id}`, 131072, undefined)])) }
+  const listed = pickModels([places[1], crowd, few], "deepthought/big", notes)
+  assert.deepEqual(drawn(pickLines(listed)), [
+    "Server · on your sign-in server, free", "deepthought/big", "deepthought/small",
+    "Crowd · paid, the chat is sent there", "8 models. Type a name to find one.",
+    // Five or fewer are no wall and are listed.
+    "Few · paid, the chat is sent there", "few/f-a", "few/f-b", "few/f-c", "few/f-d", "few/f-e",
+  ])
+  // Typed, its models are found like any other, and its name alone lists them all.
+  assert.deepEqual(drawn(pickLines(listed, [], "c-d")), ["Crowd · paid, the chat is sent there", "crowd/c-d"])
+  assert.equal(pickLines(listed, [], "crowd").filter((line) => line.row).length, 8)
+  // One of them that was used last is still among the recent ones.
+  assert.deepEqual(drawn(pickLines(listed, [{ providerID: "crowd", modelID: "c-h" }])).slice(0, 2), ["Recent", "recent crowd/c-h"])
+  // green-code's own place is never folded, however many models it has.
+  const large = pickModels([{ id: "ollama", name: "Here", models: Object.fromEntries("abcdefgh".split("").map((id) => [id, model(id, 1024)])) }])
+  assert.equal(pickLines(large).filter((line) => line.row).length, 8)
 })
