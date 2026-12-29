@@ -1131,6 +1131,14 @@ same 'no part started' 0 "$(request_count)"
 echo 2 > "$control/delay"
 chat '[{}]'
 launch '' check --max-seconds 1 --diff "$box/change"
+# The stand-in is still holding that request. It takes its answer from the list when it wakes,
+# so wait until it has, or it would take the first answer of the next check.
+tries=0
+until [[ $(< "$control/chat") == '[]' || $tries -ge 60 ]]; do
+    sleep 0.1
+    tries=$((tries + 1))
+done
+same 'the stand-in has finished with the late request' '[]' "$(< "$control/chat")"
 rm "$control/delay"
 same 'a late answer is given up on' '3 PROJECT CHECK: INCOMPLETE, 0 of 1 parts read, nothing found
   not read: part 1 (time limit)' "$rc $out"
