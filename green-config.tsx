@@ -393,9 +393,9 @@ function PickScreen(props: { api: TuiPluginApi; state: State; leave: () => void 
     // The chat that is open moves with the pick, which /context never did.
     else if (isUsed(row()) && (picked.size ?? 0) < (used!.window.size ?? 0)) words.push("a longer chat is tidied up at once")
     else if (row()!.windows.length > 1 && row()!.recommended) {
-      // The first sentence of what /context says about this window.
+      // The first sentence of what /context says about a window that is not the usual one.
       const said = contextChoices(api.state).options.find((option) => option.value === picked.label)?.description ?? ""
-      words.push(said.split(". ")[0].replace(/\.$/, ""))
+      words.push(picked.recommended ? "the usual window" : said.split(". ")[0].replace(/\.$/, ""))
     }
     return words.filter(Boolean).join(" · ")
   }

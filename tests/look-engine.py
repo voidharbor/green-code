@@ -534,7 +534,7 @@ def pick(folder, env):
         check("pick, narrow: every model is listed", all(name in shown for name in ("qwen4-2bit", "ornith-2bit", "bare")), shown)
         note = notes["qwen4-2bit"]["note"]
         check("pick, narrow: what the model is for is under the list, whole",
-              note in re.sub(r"\s+", " ", shown) and not screen.row_with("tokens a second").endswith("…"), shown)
+              note in re.sub(r"\s+", " ", shown) and "…" not in screen.row_with(note.split()[-1]), shown)
         check("pick, narrow: the keys have two rows",
               re.search(r"^ +↑↓ model · ←→ window · tab effort$", shown, re.M) and re.search(r"^ +enter to use · esc to go back$", shown, re.M), shown)
     finally:
