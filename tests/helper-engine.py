@@ -1035,8 +1035,16 @@ def effort_levels(box):
 
     def in_box(screen, effort):
         """Whether the row under the typing box names this effort, or none."""
-        row = screen.row_with("Build")
-        return re.search(rf"Build · {effort} +Stub" if effort else r"Build +Stub", row) is not None
+        return re.search(rf"^ +Build{f' · {effort}' if effort else ''} {{2,}}Stub · Stub", screen.shown(), re.M) is not None
+
+    def told(screen, words, seconds=10):
+        """Whether a message says this. A long one goes on in the next row."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if words in re.sub(r"[┃\s]+", " ", screen.shown()):
+                return True
+            time.sleep(0.2)
+        return False
 
     def in_menu(screen):
         """What the Effort row of the settings menu says. The menu is closed again."""
@@ -1047,14 +1055,18 @@ def effort_levels(box):
         screen.keys("\x1b")
         return row[-1] if "Effort" in row else row
 
+    code = f"""import {{ effortChoices }} from {json.dumps(str(REPO / 'config-state.mjs'))}
+        const {{ values, notes }} = effortChoices({json.dumps(LEVELS)})
+        console.log(JSON.stringify(values.map((value, at) => value + " " + notes[at])))"""
+    wanted = json.loads(subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, text=True, check=True).stdout)
+
     with on_screen("nothing remembered", remembered=None) as screen:
         screen.command("/effort")
         shown = screen.shown()
         lines = [line.strip().removeprefix("● ") for line in shown.splitlines()]
         at = next((index for index, line in enumerate(lines) if line.startswith("low ")), 0)
         check("/effort lists the six levels in order", [line.split(" ")[0] for line in lines[at:at + 7]] == [*LEVELS, ""], shown)
-        check("each with its note, the longest ones to their end", all(" " in line for line in lines[at:at + 6])
-              and lines[at + 4].endswith("The default.") and lines[at + 5].endswith("uses your plan."), shown)
+        check("each with its whole note", lines[at:at + 6] == wanted, (shown, wanted))
         check("nothing picked is shown as max", "● max " in shown, shown)
         screen.keys("\x1b")
         check("in the settings menu too", in_menu(screen) == "max", screen.shown())
@@ -1065,7 +1077,7 @@ def effort_levels(box):
         check("and of the settings menu", in_menu(screen) == "xhigh", screen.shown())
 
     with on_screen("fast remembered", remembered="fast") as screen:
-        check("a remembered fast is now low, and the person is told", screen.wait_for(renamed, 10) and in_box(screen, "low"), screen.shown())
+        check("a remembered fast is now low, and the person is told", told(screen, renamed) and in_box(screen, "low"), screen.shown())
         check("the program remembers the new name", json.loads(kept.read_text())["variant"] == {"ollama/stub": "low"}, kept.read_text())
         check("the message goes away", screen.gone_within(renamed, 20), screen.shown())
         # Through all levels and on to nothing picked, which is now the person's own pick.
@@ -1087,16 +1099,17 @@ def effort_levels(box):
     box.variants = LEVELS
     for remembered in ("fast", "medium"):
         with on_screen(f"an old chat with fast, {remembered} remembered", "--continue", remembered=remembered) as screen:
-            opened = screen.wait_for("STUB DONE", 20)
-            time.sleep(3)
-            check("the chat goes on with low, and the person is told", opened and in_box(screen, "low") and renamed in screen.shown(), screen.shown())
+            check("the person is told that the effort of the chat is now low", screen.wait_for("STUB DONE", 20) and told(screen, renamed), screen.shown())
+            # The look reads the row under the box again with the next key.
+            screen.keys("x")
+            check("and the chat goes on with it", in_box(screen, "low"), screen.shown())
 
     # Without a helper ultracode cannot stay, and the message names what the settings menu shows then.
     for name, variants, shown_as in (("the levels", LEVELS, "max"), ("an old config", OLD_LEVELS, "auto")):
         box.variants = variants
         with on_screen(f"{name}, ultracode remembered and no helper", permission="no-helpers") as screen:
             said = f"ultracode is not available in this start. The effort is {shown_as}."
-            check(f"the effort goes back to {shown_as}, and the message says so", screen.wait_for(said, 10), screen.shown())
+            check(f"the effort goes back to {shown_as}, and the message says so", told(screen, said), screen.shown())
             check("as the settings menu does", in_menu(screen) == shown_as, screen.shown())
     with on_screen("an old config, fast remembered", remembered="fast") as screen:
         time.sleep(3)
